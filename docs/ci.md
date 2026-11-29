@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install trust-path==0.8.1
+      - run: python -m pip install trust-path==0.9.0
       - name: Report new paths
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -54,7 +54,7 @@ repos:
       - id: trust-path
         name: trust-path new paths
         language: python
-        additional_dependencies: [trust-path==0.8.1]
+        additional_dependencies: [trust-path==0.9.0]
         files: ^\.github/workflows/
         pass_filenames: false
         entry: >-
@@ -90,7 +90,7 @@ gave the same result for each case:
 | Adds a `pull_request` workflow with `contents: read` | Passes |
 | Changes no workflow | Passes (the hook is skipped) |
 
-Re-tested on 27 November 2026 with trust-path 0.8.1, the version pinned above, in a test
+Re-tested on 27 November 2026 with trust-path 0.8.1 in a test
 repository on GitHub beside the git-surface and release-drift recipes. 0.8.1 adds `--audit-json`
 and leaves the analysis of 0.7.0 unchanged.
 
@@ -102,6 +102,19 @@ and leaves the analysis of 0.7.0 unchanged.
 
 The pre-commit hook, with pre-commit 4.7.0, failed the first commit with the same path and
 passed the second.
+
+Re-tested on 28 November 2026 with trust-path 0.9.0, the version pinned above, in a test
+repository on GitHub beside the git-surface and release-drift recipes. 0.9.0 adds `--forge` for
+Gitea and Forgejo and leaves the analysis of GitHub workflows unchanged.
+
+| Pull request | Check |
+| --- | --- |
+| Adds a `pull_request_target` workflow that puts the pull request title in a step that has a secret | Fails with one path, ending in `secrets.BOT_TOKEN` |
+| Adds a `pull_request` workflow with `contents: read` | Passes |
+| Changes no workflow (three pull requests) | Passes |
+
+The pre-commit hook, with pre-commit 4.7.0, failed the commit of the first workflow with the same
+path and passed the commit of the second.
 
 ## Notes
 
