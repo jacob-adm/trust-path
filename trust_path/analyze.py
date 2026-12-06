@@ -405,6 +405,9 @@ def _label(step, index):
 
 def _check(doc):
     """Refuse a document that is not a workflow this module can walk."""
+    if isinstance(doc, dict) and "jobs" in doc and doc["jobs"] is None:
+        # `jobs:` with no value, as when every job is commented out: nothing in the file runs.
+        doc["jobs"] = {}
     if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), dict):
         raise AnalysisError("not a workflow (no 'jobs' mapping)")
     for job_id, job in sorted(doc["jobs"].items()):
