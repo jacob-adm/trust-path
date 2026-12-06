@@ -159,7 +159,8 @@ other error, including a usage error such as `--json` with `--audit-json`, `find
 | 2 | Error: `DIR` is not a directory, or, with `--ref`, not a git repository or `REF` is not a commit; or at least one workflow file was refused. Paths found in the other files are still written. |
 
 A workflow file is refused when it cannot be read (with `--ref`, also when it is a symbolic link), uses YAML trust-path does not read, is not a
-workflow (no `jobs:` mapping, a job that is not a mapping, steps that are not a list). A job that
+workflow (no `jobs:` mapping, a job that is not a mapping, steps that are not a list). A `jobs:` key
+with no value, as when every job is commented out, is a workflow with no jobs and is not refused. A job that
 calls a local reusable workflow that is not in the directory is treated the same way, except that
 only that call is skipped: the other jobs in its file are still read. trust-path still reads every
 other file and writes the paths it finds in them, then writes one line per refused file or missing

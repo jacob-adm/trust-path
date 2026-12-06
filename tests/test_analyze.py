@@ -751,6 +751,12 @@ class ErrorTests(unittest.TestCase):
         self.assertEqual(refused(w="on: push\n"),
                          [(".github/workflows/w.yml", "not a workflow (no 'jobs' mapping)")])
 
+    def test_empty_jobs_key_is_a_workflow_with_no_jobs(self):
+        # Every job commented out leaves `jobs:` with no value. Nothing runs, nothing is refused.
+        self.assertEqual(refused(w="on: pull_request_target\njobs:\n#  a:\n#    runs-on: x\n"), [])
+        self.assertEqual(refused(w="on: push\njobs: []\n"),
+                         [(".github/workflows/w.yml", "not a workflow (no 'jobs' mapping)")])
+
     def test_yaml_error_names_file_and_line(self):
         self.assertEqual(refused(w="on: push\njobs:\n  a: !!map {}\n"), [(
             ".github/workflows/w.yml", "line 3: tags are not supported")])
