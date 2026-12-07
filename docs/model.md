@@ -93,6 +93,15 @@ code, and a shared setup action is where projects usually keep their caches. Two
 cache when they use the same action (owner, repository and path, ignoring `@ref`); the cache
 keys are not compared.
 
+An AI agent action is also a writer when anyone can start it (`gate=anyone` or `gate=none`), no
+`if:` tests who started the run, and it may run shell commands: `Bash` without a command pattern
+in `allowedTools`, `--dangerously-skip-permissions`, or a Codex `sandbox` of `workspace-write` or
+`danger-full-access`. Code it runs can save any cache entry with the job's cache token, so it
+reaches every job above with an `actions/cache` step, a setup action with a `cache` input, or an
+action from the repository itself (`./`). The source ends in `cache:event text read by agent`.
+This is the second step of the Cline compromise of February 2026: the issue triage agent poisoned
+the cache that the nightly publish workflow restored.
+
 This is the path of the TanStack worm of May 2026: `bundle-size.yml` ran fork code under
 `pull_request_target`, the shared setup action saved the poisoned cache, and `release.yml`
 restored it on a push to `main` with `id-token: write`. The benchmark runs trust-path on
