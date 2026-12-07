@@ -505,6 +505,73 @@ class HeadThroughStepOutputTests(unittest.TestCase):
         self.assertEqual(recs, [])
 
 
+SCRIPT_OUTPUT = """
+    on: %s
+    jobs:
+      f:
+        runs-on: ubuntu-latest
+        permissions:
+          pull-requests: write
+        steps:
+          - id: pr
+            uses: actions/github-script@v8
+            with:
+              script: |
+                const { data: pr } = await github.rest.pulls.get({pull_number: 1});
+                const prHeadRef = pr.head.ref;
+                core.setOutput('pr_number', String(pr.number));
+                core.setOutput('pr_head_ref', prHeadRef);
+          - name: save
+            run: echo "${{ steps.pr.outputs.%s }}" > ref
+    """
+
+NAMES_OUTPUT = """
+    on: issue_comment
+    jobs:
+      s:
+        runs-on: ubuntu-latest
+        permissions:
+          contents: write
+        steps:
+          - uses: actions/checkout@v4
+          %s
+          - id: changed
+            run: |
+              FILES=$(git diff --name-only main...pr-branch | grep '\\.md$' || true)
+              echo "has_changes=true" >> $GITHUB_OUTPUT
+              echo "files<<EOF" >> $GITHUB_OUTPUT
+              echo "$FILES" >> $GITHUB_OUTPUT
+              echo "EOF" >> $GITHUB_OUTPUT
+          - name: sync
+            run: python sync.py -f ${{ steps.changed.outputs.files }}
+    """
+
+
+class ScriptOutputTests(unittest.TestCase):
+    """Pull request text set as a step output by a script and pasted into a
+    later step, as in microsoft/ai-discovery-agent and
+    DataDog/datadog-iac-scanner before the February 2026 attacks."""
+
+    def test_branch_name_set_by_github_script(self):
+        recs = analyse(w=SCRIPT_OUTPUT % ("issue_comment", "pr_head_ref"))
+        self.assertEqual(recs, [("issue_comment:step output of pull request head.ref",
+                                 ".github/workflows/w.yml", "f", "save",
+                                 "permissions.pull-requests:write")])
+
+    def test_other_outputs_and_trusted_triggers_are_not(self):
+        self.assertEqual(analyse(w=SCRIPT_OUTPUT % ("issue_comment", "pr_number")), [])
+        self.assertEqual(analyse(w=SCRIPT_OUTPUT % ("push", "pr_head_ref")), [])
+
+    def test_changed_file_names_of_fetched_pull_request_code(self):
+        fetch = "- run: git fetch origin pull/${{ github.event.issue.number }}/head:pr-branch"
+        recs = analyse(w=NAMES_OUTPUT % fetch)
+        self.assertIn(("issue_comment:changed file names", ".github/workflows/w.yml", "s",
+                       "sync", "permissions.contents:write"), recs)
+
+    def test_changed_file_names_without_pull_request_code_are_not(self):
+        self.assertEqual(analyse(w=NAMES_OUTPUT % "- run: git fetch origin main"), [])
+
+
 STORED_TOKEN = """
     on: pull_request_target
     jobs:

@@ -27,8 +27,10 @@ commit before a documented incident, listed in [Incidents](#incidents).
 repositories with workflows, pinned on 26 November 2026. It is not part of the default run and is
 used to check that a change to the rules does not add records on ordinary repositories. With
 0.6.1 it gives 179 records; following head refs through step outputs (0.7.0) adds none and
-removes none. Linking a token stored by `actions/checkout` to later steps (0.11.0) adds none and removes
-none (99 of the 100 repositories; one has since been deleted).
+removes none. Following pull request text through script outputs (0.11.0) adds 8 records,
+all in one workflow that passes a pull request title into a dispatch payload with `toJSON`, and
+removes none. Linking a token stored by `actions/checkout` to later steps (0.11.0) adds none and
+removes none. Both were measured on 99 of the 100 repositories; one has since been deleted.
 
 ```sh
 python3 benchmark/run.py --corpus benchmark/popular.json --expected popular-expected.json --update
@@ -66,15 +68,15 @@ says.
 Added on 7 December 2026 and measured with trust-path 0.10.1. The list, and the path each source
 describes, were written down before trust-path ran. An incident counts as reported only when a
 record names the same workflow, the same kind of path and a credential the source names. Each
-commit is the last on the default branch before the attack. 9 of the 12 paths are reported,
-one in part, and 3 are missed.
+commit is the last on the default branch before the attack. With 0.10.1, 9 of the 12 paths
+are reported, one in part, and 3 are missed; the rows say which are reported by a later version.
 
 | Repository and commit | Incident and source | Workflow used | trust-path |
 | --- | --- | --- | --- |
 | [avelino/awesome-go](https://github.com/avelino/awesome-go) `f74f180` | February 2026, hackerbot-claw ([StepSecurity](https://www.stepsecurity.io/blog/hackerbot-claw-github-actions-exploitation)) | `pr-quality-check.yaml`: `pull_request_target` checks out the pull request head and runs `go run` on a script from it | Reported (`head-code`, to `GITHUB_TOKEN` and `contents: write`) |
 | [project-akri/akri](https://github.com/project-akri/akri) `4fe2f18` | February 2026, hackerbot-claw (same source) | `update-versions.yml`: a `/version` comment checks out the pull request head and runs `version.sh` from it | Reported (`head-code`, to the default token permissions) |
-| [microsoft/ai-discovery-agent](https://github.com/microsoft/ai-discovery-agent) `6887fb5` | February 2026, hackerbot-claw (same source) | `50-format-request.yml`: a `/format` comment; the branch name, read by `actions/github-script` and set as a step output, is pasted into `run:` | **Missed.** A step output set by a script is not treated as untrusted |
-| [DataDog/datadog-iac-scanner](https://github.com/DataDog/datadog-iac-scanner) `0009174` | February 2026, hackerbot-claw (same source) | `sync-copywriter-changes.yaml`: a `/sync-metadata` comment; the names of the files the pull request changes, written to a step output, are pasted into `run:` | **Missed.** The job is reported for its fetch of the pull request (`head-code`), not for the file names |
+| [microsoft/ai-discovery-agent](https://github.com/microsoft/ai-discovery-agent) `6887fb5` | February 2026, hackerbot-claw (same source) | `50-format-request.yml`: a `/format` comment; the branch name, read by `actions/github-script` and set as a step output, is pasted into `run:` | Missed by 0.10.1: A step output set by a script is not treated as untrusted. Reported from 0.11.0 (`expression`, to the job's write permissions) |
+| [DataDog/datadog-iac-scanner](https://github.com/DataDog/datadog-iac-scanner) `0009174` | February 2026, hackerbot-claw (same source) | `sync-copywriter-changes.yaml`: a `/sync-metadata` comment; the names of the files the pull request changes, written to a step output, are pasted into `run:` | Missed by 0.10.1: The job is reported for its fetch of the pull request (`head-code`), not for the file names. Reported from 0.11.0 (`expression`, to the job's write permissions) |
 | [ambient-code/platform](https://github.com/ambient-code/platform) `406ee34` | February 2026, hackerbot-claw (same source); the agent refused the injected instructions | `amber-auto-review.yml`: `pull_request_target` checks out the pull request head and runs an AI agent that reads its `CLAUDE.md` | Reported (`agent`, `gate=anyone`, to `CLAUDE_CODE_OAUTH_TOKEN`) |
 | [aquasecurity/trivy](https://github.com/aquasecurity/trivy) `2a140f1` | February 2026, hackerbot-claw (same source) | `apidiff.yaml`: `pull_request_target` checks out `refs/pull/N/merge` and runs a local action from it | Reported (`head-code`, to `ORG_REPO_TOKEN`) |
 | [RustPython/RustPython](https://github.com/RustPython/RustPython) `d981765` | March 2026, hackerbot-claw (same source); the payload failed to decode | `pr-auto-commit.yaml`: the branch name is pasted into `git push` in `run:`, in a job whose checkout stored `AUTO_COMMIT_PAT` | Partly by 0.10.1: the injection is reported with the job's write permissions, and the head checkout with `AUTO_COMMIT_PAT`, but the injection is not linked to the stored token. Reported from 0.11.0 (`expression`, to `AUTO_COMMIT_PAT`) |
