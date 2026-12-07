@@ -25,9 +25,10 @@
     "agent_files_by_gate": {},
     "by_category": {
       "cache": 9,
+      "expression": 1,
       "head-code": 3
     },
-    "records": 12,
+    "records": 13,
     "refused": 0
   },
   "akri": {
@@ -60,9 +61,10 @@
   "datadog-iac-scanner": {
     "agent_files_by_gate": {},
     "by_category": {
+      "expression": 4,
       "head-code": 2
     },
-    "records": 2,
+    "records": 6,
     "refused": 0
   },
   "elementary": {
