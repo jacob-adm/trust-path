@@ -27,7 +27,8 @@ commit before a documented incident, listed in [Incidents](#incidents).
 repositories with workflows, pinned on 26 November 2026. It is not part of the default run and is
 used to check that a change to the rules does not add records on ordinary repositories. With
 0.6.1 it gives 179 records; following head refs through step outputs (0.7.0) adds none and
-removes none.
+removes none. Linking a token stored by `actions/checkout` to later steps (0.11.0) adds none and removes
+none (99 of the 100 repositories; one has since been deleted).
 
 ```sh
 python3 benchmark/run.py --corpus benchmark/popular.json --expected popular-expected.json --update
@@ -76,7 +77,7 @@ one in part, and 3 are missed.
 | [DataDog/datadog-iac-scanner](https://github.com/DataDog/datadog-iac-scanner) `0009174` | February 2026, hackerbot-claw (same source) | `sync-copywriter-changes.yaml`: a `/sync-metadata` comment; the names of the files the pull request changes, written to a step output, are pasted into `run:` | **Missed.** The job is reported for its fetch of the pull request (`head-code`), not for the file names |
 | [ambient-code/platform](https://github.com/ambient-code/platform) `406ee34` | February 2026, hackerbot-claw (same source); the agent refused the injected instructions | `amber-auto-review.yml`: `pull_request_target` checks out the pull request head and runs an AI agent that reads its `CLAUDE.md` | Reported (`agent`, `gate=anyone`, to `CLAUDE_CODE_OAUTH_TOKEN`) |
 | [aquasecurity/trivy](https://github.com/aquasecurity/trivy) `2a140f1` | February 2026, hackerbot-claw (same source) | `apidiff.yaml`: `pull_request_target` checks out `refs/pull/N/merge` and runs a local action from it | Reported (`head-code`, to `ORG_REPO_TOKEN`) |
-| [RustPython/RustPython](https://github.com/RustPython/RustPython) `d981765` | March 2026, hackerbot-claw (same source); the payload failed to decode | `pr-auto-commit.yaml`: the branch name is pasted into `git push` in `run:`, in a job whose checkout stored `AUTO_COMMIT_PAT` | **Partly.** The injection is reported with the job's write permissions, and the head checkout with `AUTO_COMMIT_PAT`, but the injection is not linked to the stored token |
+| [RustPython/RustPython](https://github.com/RustPython/RustPython) `d981765` | March 2026, hackerbot-claw (same source); the payload failed to decode | `pr-auto-commit.yaml`: the branch name is pasted into `git push` in `run:`, in a job whose checkout stored `AUTO_COMMIT_PAT` | Partly by 0.10.1: the injection is reported with the job's write permissions, and the head checkout with `AUTO_COMMIT_PAT`, but the injection is not linked to the stored token. Reported from 0.11.0 (`expression`, to `AUTO_COMMIT_PAT`) |
 | [PostHog/posthog](https://github.com/PostHog/posthog) `ce4ca53` | November 2025, Shai-Hulud 2.0 ([postmortem](https://posthog.com/blog/nov-24-shai-hulud-attack-post-mortem)) | `auto-assign-reviewers.yml`: `pull_request_target` checks out the pull request head and runs a script from it | Reported (`head-code`, to `POSTHOG_BOT_PAT`) |
 | [asyncapi/generator](https://github.com/asyncapi/generator) `ff010ef` | July 2026 ([Wiz](https://www.wiz.io/blog/m-red-team-asyncapi-supply-chain-compromise-via-github-actions)) | `manual-netlify-preview.yml`: `pull_request_target` checks out the pull request head and builds from it | Reported (`head-code`, to `NETLIFY_AUTH_TOKEN` and `GH_TOKEN`) |
 | [cline/cline](https://github.com/cline/cline) `6278382` | February 2026 ([Snyk](https://snyk.io/blog/cline-supply-chain-attack-prompt-injection-github-actions)) | `claude-issue-triage.yml`: an AI agent with `Bash`, open to any user, reads the issue | Reported (`agent`, `gate=anyone`) |

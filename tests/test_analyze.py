@@ -505,6 +505,35 @@ class HeadThroughStepOutputTests(unittest.TestCase):
         self.assertEqual(recs, [])
 
 
+STORED_TOKEN = """
+    on: pull_request_target
+    jobs:
+      fmt:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              token: ${{ secrets.PAT }}%s
+          - run: cargo fmt
+          - name: push
+            run: git push origin HEAD:${{ github.event.pull_request.head.ref }}
+    """
+
+
+class StoredCheckoutTokenTests(unittest.TestCase):
+    """A token kept in the git configuration by actions/checkout, reached by
+    an injection in a later step, as in RustPython before March 2026."""
+
+    def test_later_injection_reaches_the_stored_token(self):
+        recs = analyse(w=STORED_TOKEN % "")
+        self.assertIn(("pull_request_target:github.event.pull_request.head.ref",
+                       ".github/workflows/w.yml", "fmt", "push", "secrets.PAT"), recs)
+
+    def test_token_not_persisted_is_not_reached(self):
+        recs = analyse(w=STORED_TOKEN % "\n          persist-credentials: false")
+        self.assertNotIn("secrets.PAT", [r[4] for r in recs])
+
+
 class SinkTests(unittest.TestCase):
     STEP = """
             on: issues
