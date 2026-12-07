@@ -1,4 +1,14 @@
 {
+  "RustPython": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "cache": 18,
+      "expression": 4,
+      "head-code": 3
+    },
+    "records": 25,
+    "refused": 0
+  },
   "agents": {
     "agent_files_by_gate": {
       "anyone": 3,
@@ -9,6 +19,67 @@
       "agent": 23
     },
     "records": 23,
+    "refused": 0
+  },
+  "ai-discovery-agent": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "cache": 9,
+      "head-code": 3
+    },
+    "records": 12,
+    "refused": 0
+  },
+  "akri": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "head-code": 1
+    },
+    "records": 1,
+    "refused": 0
+  },
+  "awesome-go": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "head-code": 5
+    },
+    "records": 5,
+    "refused": 0
+  },
+  "cline": {
+    "agent_files_by_gate": {
+      "anyone": 1
+    },
+    "by_category": {
+      "agent": 4,
+      "expression": 4
+    },
+    "records": 8,
+    "refused": 0
+  },
+  "datadog-iac-scanner": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "head-code": 2
+    },
+    "records": 2,
+    "refused": 0
+  },
+  "elementary": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "expression": 22
+    },
+    "records": 22,
+    "refused": 0
+  },
+  "generator": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "expression": 78,
+      "head-code": 4
+    },
+    "records": 82,
     "refused": 0
   },
   "github-actions-goat": {
@@ -48,6 +119,28 @@
     "records": 27,
     "refused": 0
   },
+  "platform": {
+    "agent_files_by_gate": {
+      "anyone": 2,
+      "write-access": 2
+    },
+    "by_category": {
+      "agent": 51,
+      "cache": 68,
+      "expression": 20,
+      "head-code": 47
+    },
+    "records": 186,
+    "refused": 0
+  },
+  "posthog": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "head-code": 2
+    },
+    "records": 2,
+    "refused": 0
+  },
   "router": {
     "agent_files_by_gate": {},
     "by_category": {
@@ -63,6 +156,15 @@
       "head-code": 8
     },
     "records": 20,
+    "refused": 0
+  },
+  "trivy": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "cache": 16,
+      "head-code": 3
+    },
+    "records": 19,
     "refused": 0
   },
   "ultralytics": {
