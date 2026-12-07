@@ -28,6 +28,50 @@
     "commit": "792ce603e54e4ef1fc651ec5db09ccca11098b60"
   },
   {
+    "url": "https://github.com/avelino/awesome-go",
+    "commit": "f74f1806836e156a6d105740055c27577653e4b0"
+  },
+  {
+    "url": "https://github.com/project-akri/akri",
+    "commit": "4fe2f18328d3ef8655796cf7ae8266ffe6e42687"
+  },
+  {
+    "url": "https://github.com/microsoft/ai-discovery-agent",
+    "commit": "6887fb5e75cab39686156395b043f854f948ac23"
+  },
+  {
+    "url": "https://github.com/DataDog/datadog-iac-scanner",
+    "commit": "0009174150367fc99e7b34cd27d5045a66d99e8a"
+  },
+  {
+    "url": "https://github.com/ambient-code/platform",
+    "commit": "406ee34e482c4a0db4dc4c2e4013b4e1ef531c5f"
+  },
+  {
+    "url": "https://github.com/aquasecurity/trivy",
+    "commit": "2a140f1202fb2d5928348e6a1acc78ca5b7d9998"
+  },
+  {
+    "url": "https://github.com/RustPython/RustPython",
+    "commit": "d9817658d0153fd61d3d3744060721ca4a708a81"
+  },
+  {
+    "url": "https://github.com/PostHog/posthog",
+    "commit": "ce4ca536abc8e09bd249892ce4e75f690241b0c4"
+  },
+  {
+    "url": "https://github.com/asyncapi/generator",
+    "commit": "ff010ef38e1be1ffc4112c8903f43637ecbf4041"
+  },
+  {
+    "url": "https://github.com/cline/cline",
+    "commit": "627838243ef463ebaa3fe417ae2f45812596d48a"
+  },
+  {
+    "url": "https://github.com/elementary-data/elementary",
+    "commit": "e5af7e7a569e0af691672831524b372e304faf12"
+  },
+  {
     "path": "fixtures/agents"
   }
 ]
