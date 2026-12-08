@@ -1033,3 +1033,47 @@ class CacheTest(unittest.TestCase):
             "")
         recs = analyse(bench=writer, release=CACHE_READER % ("push", "org/config/.github/setup@main"))
         self.assertEqual([r for r in recs if ">cache:" in r[0]], [])
+
+
+AGENT_WRITER = """
+    on:
+      issues:
+        types: [opened]
+    jobs:
+      triage:%s
+        runs-on: ubuntu-latest
+        steps:
+          - uses: anthropics/claude-code-action@v1
+            with:
+              anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+              allowed_non_write_users: "%s"
+              claude_args: --allowedTools "%s"
+"""
+
+
+class AgentCacheWriterTests(unittest.TestCase):
+    """An agent anyone can start that may run shell commands can save any
+    cache entry with the job's cache token, as in cline/cline before
+    February 2026."""
+
+    def records(self, gate="*", tools="Bash,Read,Write", condition="", reader="actions/cache@v4"):
+        recs = analyse(triage=AGENT_WRITER % (condition, gate, tools),
+                       release=CACHE_READER % ("schedule", reader))
+        return [r for r in recs if ">cache:" in r[0]]
+
+    def test_open_agent_with_shell_reaches_a_cache_restore(self):
+        self.assertEqual(self.records(), [(
+            "issues@.github/workflows/triage.yml>cache:event text read by agent",
+            ".github/workflows/release.yml", "release", "actions/cache@v4",
+            "permissions.id-token:write")])
+
+    def test_gated_restricted_or_conditioned_agents_are_not_writers(self):
+        self.assertEqual(self.records(gate=""), [])
+        self.assertEqual(self.records(tools="Bash(gh pr comment:*),Read"), [])
+        self.assertEqual(self.records(
+            condition="\n        if: github.event.issue.author_association == 'MEMBER'"), [])
+
+    def test_only_steps_that_restore_a_cache_are_reached(self):
+        self.assertEqual(self.records(reader="actions/stale@v9"), [])
+        node = "actions/setup-node@v4\n            with:\n              cache: npm"
+        self.assertTrue(self.records(reader=node))

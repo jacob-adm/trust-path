@@ -29,8 +29,10 @@ used to check that a change to the rules does not add records on ordinary reposi
 0.6.1 it gives 179 records; following head refs through step outputs (0.7.0) adds none and
 removes none. Following pull request text through script outputs (0.11.0) adds 8 records,
 all in one workflow that passes a pull request title into a dispatch payload with `toJSON`, and
-removes none. Linking a token stored by `actions/checkout` to later steps (0.11.0) adds none and
-removes none. Both were measured on 99 of the 100 repositories; one has since been deleted.
+removes none. Linking a token stored by `actions/checkout` to later steps (0.11.0), and treating
+an agent that anyone can start and that may run shell commands as a cache writer (0.11.0), each
+add none and remove none. All three were measured on 99 of the 100 repositories; one has since
+been deleted.
 
 ```sh
 python3 benchmark/run.py --corpus benchmark/popular.json --expected popular-expected.json --update
@@ -83,7 +85,7 @@ are reported, one in part, and 3 are missed; the rows say which are reported by 
 | [PostHog/posthog](https://github.com/PostHog/posthog) `ce4ca53` | November 2025, Shai-Hulud 2.0 ([postmortem](https://posthog.com/blog/nov-24-shai-hulud-attack-post-mortem)) | `auto-assign-reviewers.yml`: `pull_request_target` checks out the pull request head and runs a script from it | Reported (`head-code`, to `POSTHOG_BOT_PAT`) |
 | [asyncapi/generator](https://github.com/asyncapi/generator) `ff010ef` | July 2026 ([Wiz](https://www.wiz.io/blog/m-red-team-asyncapi-supply-chain-compromise-via-github-actions)) | `manual-netlify-preview.yml`: `pull_request_target` checks out the pull request head and builds from it | Reported (`head-code`, to `NETLIFY_AUTH_TOKEN` and `GH_TOKEN`) |
 | [cline/cline](https://github.com/cline/cline) `6278382` | February 2026 ([Snyk](https://snyk.io/blog/cline-supply-chain-attack-prompt-injection-github-actions)) | `claude-issue-triage.yml`: an AI agent with `Bash`, open to any user, reads the issue | Reported (`agent`, `gate=anyone`) |
-| cline/cline, second step | same | The agent's job poisons the Actions cache that the nightly publish jobs restore, which hold `VSCE_PAT`, `OVSX_PAT` and `NPM_RELEASE_TOKEN` | **Missed.** Only a job that runs pull request code is treated as a cache writer |
+| cline/cline, second step | same | The agent's job poisons the Actions cache that the nightly publish jobs restore, which hold `VSCE_PAT`, `OVSX_PAT` and `NPM_RELEASE_TOKEN` | Missed by 0.10.1: only a job that runs pull request code was treated as a cache writer. Reported from 0.11.0 (`cache`, from the triage agent to the publish jobs' tokens) |
 | [elementary-data/elementary](https://github.com/elementary-data/elementary) `e5af7e7` | April 2026, malicious 0.23.3 ([StepSecurity](https://www.stepsecurity.io/blog/elementary-data-compromised-on-pypi-and-ghcr-forged-release-pushed-via-github-actions-script-injection)) | `update_pylon_issue.yml`: `issue_comment` pastes the comment body into `run:` | Reported (`expression`, to `GITHUB_TOKEN` and `PYLON_API_KEY`) |
 
 Not replayed: campaigns that entered through stolen accounts or tokens, not through a workflow

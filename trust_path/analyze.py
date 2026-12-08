@@ -406,6 +406,20 @@ def agent_detail(action, with_, conditions=()):
     return "; ".join(parts)
 
 
+def agent_runs_code(detail):
+    """Whether an agent described by agent_detail() can be started by anyone,
+    with no `if:` on who started the run, and may run shell commands: Bash
+    without a command pattern, skipped permissions, or a Codex sandbox that is
+    not read-only."""
+    parts = dict(p.split("=", 1) if "=" in p else (p, "") for p in detail.split("; "))
+    if parts.get("gate") not in ("anyone", "none") or "if" in parts:
+        return False
+    tools = [t.strip() for t in parts.get("allowedTools", "").split(",")]
+    return any(t in ("Bash", "Bash(*)") for t in tools) or \
+        "dangerously-skip-permissions" in parts or \
+        parts.get("sandbox") in ("workspace-write", "danger-full-access")
+
+
 def _drop_trigger(wf, name):
     """Remove one event from a workflow's on: (a string, a list or a mapping)."""
     on = wf.get("on")
@@ -670,6 +684,15 @@ class Repo(object):
                     steps = [x if isinstance(x, dict) else {} for x in job.get("steps") or []]
                     checkouts = head_checkouts(steps)
                     for i, step in enumerate(steps):
+                        action = _action(step.get("uses"))
+                        if action in AGENT_ACTIONS and agent_runs_code(agent_detail(
+                                action, step.get("with") if isinstance(step.get("with"), dict)
+                                else {}, (job.get("if"), step.get("if")))):
+                            # Code it runs can save any cache entry with the
+                            # job's cache token, not only through a cache step.
+                            writers.append(("%s@%s>cache:event text read by agent"
+                                            % (ctx.chain, rel), rel, job_id, None))
+                            break
                         what = None
                         if i in checkouts:
                             what = "checkout of pull request head"
@@ -701,7 +724,13 @@ class Repo(object):
                         continue
                     for i, step in enumerate(steps):
                         name = cache_step(step)
-                        if name not in names:
+                        if name is None or (names is not None and name not in names):
+                            continue
+                        # A writer that can save any entry reaches the steps
+                        # that certainly restore one: actions/cache, a setup
+                        # action's cache, or the repository's own action.
+                        if names is None and not (name == "actions/cache" or name.startswith(
+                                "./") or _action(step.get("uses")) in CACHE_SETUP_ACTIONS):
                             continue
                         held = set(sinks)
                         for later in steps[i:]:

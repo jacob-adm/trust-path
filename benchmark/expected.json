@@ -53,9 +53,10 @@
     },
     "by_category": {
       "agent": 4,
+      "cache": 60,
       "expression": 4
     },
-    "records": 8,
+    "records": 68,
     "refused": 0
   },
   "datadog-iac-scanner": {
