@@ -124,7 +124,11 @@ a write permission, an environment or an agent.
 | --- | --- |
 | 0 | trust-path's counts match `benchmark/expected.json`. |
 | 1 | They differ; the differing repositories are printed. |
-| 2 | A repository could not be fetched or a tool failed. |
+| 2 | A tool failed, or the counts match but a repository could not be fetched. |
 
-After a deliberate change to what trust-path reports, `--update` rewrites the expected file.
+A repository that cannot be fetched is skipped: the others are still measured and compared, and the
+skipped ones are named with the reason at the end.
+
+After a deliberate change to what trust-path reports, `--update` rewrites the expected file. It
+keeps the earlier counts of a repository it had to skip, and then exits with status 2.
 `--cache DIR` keeps the fetched workflows between runs.
