@@ -136,7 +136,7 @@ class RunTests(unittest.TestCase):
         """Put a repository that does not exist first in the corpus."""
         with open(self.corpus) as f:
             corpus = json.load(f)
-        self.gone = os.path.join(self.tmp, "gone")
+        self.gone = self.tmp.replace(os.sep, "/") + "/gone"  # a URL has no backslash
         with open(self.corpus, "w") as f:
             json.dump([{"url": self.gone, "commit": "f" * 40}] + corpus, f)
 
