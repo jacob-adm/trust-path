@@ -93,6 +93,51 @@ def shell_sink_variables(script, sink=None):
 # A script line that writes to GITHUB_OUTPUT, which sets the step's outputs.
 OUTPUT_SINK = re.compile(r"\$\{?GITHUB_OUTPUT\b")
 
+# Commands that list the files a change touches; on pull request code the
+# names are chosen by its author.
+NAME_LIST = re.compile(r"\bgit\s+diff\b[^|;\n]*--name-(?:only|status)"
+                       r"|\bgh\s+pr\s+diff\b[^|;\n]*--name-only")
+_ASSIGN = re.compile(r"^\s*(?:export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+
+
+def name_list_variables(script):
+    """Names (upper-cased) of the variables a script sets from a list of
+    changed file names, and whether it writes such a list to GITHUB_OUTPUT."""
+    names, direct = set(), False
+    if not isinstance(script, str):
+        return names, direct
+    for line in script.replace("\\\n", " ").splitlines():
+        m = _ASSIGN.match(line)
+        if m and NAME_LIST.search(m.group(2)):
+            names.add(m.group(1).upper())
+        if NAME_LIST.search(line) and OUTPUT_SINK.search(line):
+            direct = True
+    return names, direct
+
+
+# actions/github-script: core.setOutput('key', value), where the value (or the
+# variable it names) reads a pull request's branch name, title or body.
+_SET_OUTPUT = re.compile(r"""core\.setOutput\(\s*['"]([\w-]+)['"]\s*,\s*([^)]*)\)""")
+_PR_TEXT = re.compile(r"\bhead\.(?:ref|label)\b|\.(?:title|body)\b")
+
+
+def script_outputs(script):
+    """Output key (lower-cased) -> the pull request text a github-script
+    script sets it from."""
+    out = {}
+    if not isinstance(script, str):
+        return out
+    for key, value in _SET_OUTPUT.findall(script):
+        text = value
+        if re.match(r"\s*[A-Za-z_$][\w$]*\s*$", value):
+            assigned = r"\b(?:const|let|var)\s+%s\s*=\s*([^;\n]*)" % re.escape(value.strip())
+            text += " " + " ".join(re.findall(assigned, script))
+        found = set("step output of pull request " + m.group(0).lstrip(".")
+                    for m in _PR_TEXT.finditer(text))
+        if found:
+            out[key.lower()] = found
+    return out
+
 # AI agent actions: given text, they act with the credentials they hold.
 AGENT_ACTIONS = (
     "actions/ai-inference",
@@ -760,8 +805,15 @@ class Repo(object):
         checkouts = head_checkouts(steps)
         listers = set(s["id"].lower() for s in steps if isinstance(s.get("id"), str)
                       and _action(s.get("uses")) in FILENAME_ACTIONS)
+        # Step id -> output key ("*" for any) -> the untrusted text a script
+        # set it from, for steps whose outputs are not tracked otherwise.
+        step_out = {}
+        pr_code = False  # pull request code has been checked out or fetched
         for i, step in enumerate(steps):
             variables = dict(shared, **tainted(step.get("env")))
+            listed, direct = name_list_variables(step.get("run")) if pr_code else (set(), False)
+            for name in listed:
+                variables[name] = {"changed file names"}
             used = contexts([step.get("run"), step.get("with")])
             for name in sources(used):
                 entries.add((i, name))
@@ -774,23 +826,50 @@ class Repo(object):
                         part[2] == "outputs" and not part[3].endswith("_count") and \
                         not part[3].startswith(("any_", "only_")):
                     entries.add((i, "changed file names"))
+                if part[0] == "steps" and len(part) > 3 and part[2] == "outputs":
+                    keys = step_out.get(part[1], {})
+                    for origin in keys.get(part[3], set()) | keys.get("*", set()):
+                        entries.add((i, origin))
             for name in shell_sink_variables(step.get("run")):
                 for origin in variables.get(name, ()):
                     entries.add((i, origin))
             written[i] = set(origin for name in shell_sink_variables(step.get("run"), OUTPUT_SINK)
                              for origin in variables.get(name, ()))
+            if direct:
+                written[i].add("changed file names")
             action = _action(step.get("uses"))
             with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+            sid = step.get("id").lower() if isinstance(step.get("id"), str) else None
+            if sid and ctx.trigger in UNTRUSTED_TRIGGERS:
+                if action == "actions/github-script":
+                    step_out[sid] = script_outputs(with_.get("script"))
+                elif listed or direct:
+                    step_out[sid] = {"*": set(written[i])}
             head = ctx.trigger not in _REVIEW
             if head and i in checkouts:
                 entries.add((i, "checkout of pull request head"))
+                pr_code = True
             if head and isinstance(step.get("run"), str) and HEAD_FETCH.search(step["run"]):
                 entries.add((i, "fetch of pull request head"))
+                pr_code = True
             if ctx.trigger == "workflow_run" and upstream_artifact(action, with_):
                 entries.add((i, "artifact from upstream run"))
             if action in AGENT_ACTIONS:
                 entries.add((i, "event text read by agent"))
                 details[i] = agent_detail(action, with_, (job.get("if"), step.get("if")))
+
+        # A token given to actions/checkout is written to the checkout's git
+        # configuration, unless persist-credentials is false, so every later
+        # step of the job can read it. stored maps it to the first such step;
+        # a source reaches it at that step or, if later, where it enters.
+        stored = {}
+        for i, step in enumerate(steps):
+            with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+            if _action(step.get("uses")) == "actions/checkout" and \
+                    str(with_.get("persist-credentials", "true")).strip().lower() != "false":
+                # The job's own token is already a sink through its permissions.
+                for name in allowed(secret_names(with_.get("token"))) - set(TOKEN_SECRETS):
+                    stored.setdefault(name, i + 1)
 
         for start, what in sorted(entries):
             source = "%s:%s" % (ctx.chain, what)
@@ -801,6 +880,7 @@ class Repo(object):
                 step = steps[i]
                 held = allowed(secret_names([step.get("run"), step.get("with"),
                                              step.get("env")]))
+                held |= set(n for n, first in stored.items() if i == max(start, first))
                 for sink in held:
                     records.add(Record(source, rel, job_id, _label(step, i), sink, entry))
                 action = _action(step.get("uses"))

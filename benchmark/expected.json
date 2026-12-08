@@ -3,10 +3,10 @@
     "agent_files_by_gate": {},
     "by_category": {
       "cache": 18,
-      "expression": 4,
-      "head-code": 3
+      "expression": 6,
+      "head-code": 4
     },
-    "records": 25,
+    "records": 28,
     "refused": 0
   },
   "agents": {
@@ -25,9 +25,10 @@
     "agent_files_by_gate": {},
     "by_category": {
       "cache": 9,
-      "head-code": 3
+      "expression": 1,
+      "head-code": 4
     },
-    "records": 12,
+    "records": 14,
     "refused": 0
   },
   "akri": {
@@ -61,9 +62,10 @@
   "datadog-iac-scanner": {
     "agent_files_by_gate": {},
     "by_category": {
+      "expression": 4,
       "head-code": 2
     },
-    "records": 2,
+    "records": 6,
     "refused": 0
   },
   "elementary": {
