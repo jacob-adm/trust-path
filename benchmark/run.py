@@ -5,8 +5,10 @@ compare what they report per workflow file.
 
     python3 benchmark/run.py [--corpus FILE] [--expected FILE] [--cache DIR] [--update]
 
+A repository that cannot be fetched is skipped and named at the end.
+
 Exit status: 0 the trust-path counts match the expected file, 1 they differ,
-2 a repository could not be fetched or a tool failed.
+2 a tool failed, or the counts match but a repository was skipped.
 """
 
 import argparse
@@ -81,8 +83,9 @@ def compare(ours, theirs):
 
 
 def _run(cmd, cwd=None, ok=(0,)):
+    # A repository that is gone must fail, not wait for a user name.
     p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       universal_newlines=True)
+                       universal_newlines=True, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     if p.returncode not in ok:
         raise RuntimeError("%s: exit %d: %s" % (" ".join(cmd[:2]), p.returncode,
                                                 p.stderr.strip()[:200]))
@@ -94,9 +97,21 @@ def fetch(url, commit, dest):
     if os.path.isdir(os.path.join(dest, ".github", "workflows")):
         return
     os.makedirs(dest)
-    _run(["git", "init", "-q"], dest)
-    _run(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], dest)
-    _run(["git", "checkout", "-q", "FETCH_HEAD", "--", ".github/workflows"], dest)
+    try:
+        _run(["git", "init", "-q"], dest)
+        _run(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], dest)
+        _run(["git", "checkout", "-q", "FETCH_HEAD", "--", ".github/workflows"], dest)
+    except RuntimeError:
+        shutil.rmtree(dest, ignore_errors=True)  # so that the next run fetches again
+        raise
+
+
+def report_skipped(skipped, total):
+    if skipped:
+        sys.stderr.write("\nbenchmark: %d of %d repositories could not be fetched:\n"
+                         % (len(skipped), total))
+        for url, why in skipped.values():
+            sys.stderr.write("  %s: %s\n" % (url, why))
 
 
 def main(argv=None):
@@ -111,6 +126,7 @@ def main(argv=None):
     cache = args.cache or tempfile.mkdtemp()
     have_zizmor = shutil.which("zizmor") is not None
     actual = {}
+    skipped = {}
     try:
         if have_zizmor:
             print("zizmor: %s" % _run(["zizmor", "--version"]).stdout.strip())
@@ -123,7 +139,11 @@ def main(argv=None):
             else:
                 name, at = repo["url"].rstrip("/").split("/")[-1], repo["commit"][:12]
                 dest = os.path.join(cache, name + "-" + at)
-                fetch(repo["url"], repo["commit"], dest)
+                try:
+                    fetch(repo["url"], repo["commit"], dest)
+                except RuntimeError as e:
+                    skipped[name] = (repo["url"], e)
+                    continue
             p = _run([sys.executable, "-m", "trust_path", "--json", dest],
                      cwd=os.path.dirname(HERE), ok=(0, 1, 2))
             records = json.loads(p.stdout)
@@ -145,21 +165,28 @@ def main(argv=None):
     finally:
         if not args.cache:
             shutil.rmtree(cache, ignore_errors=True)
+    report_skipped(skipped, len(corpus))
+    expected = {}
+    if not args.update or (skipped and os.path.exists(args.expected)):
+        with open(args.expected) as f:
+            expected = json.load(f)
     if args.update:
+        kept = dict((name, expected[name]) for name in skipped if name in expected)
         with open(args.expected, "w") as f:
-            json.dump(actual, f, indent=2, sort_keys=True)
+            json.dump(dict(kept, **actual), f, indent=2, sort_keys=True)
             f.write("\n")
-        return 0
-    with open(args.expected) as f:
-        expected = json.load(f)
+        return 2 if skipped else 0
+    expected = dict((name, e) for name, e in expected.items() if name not in skipped)
     if actual != expected:
         print("\nDIFFERENT from %s:" % args.expected)
         for name in sorted(set(actual) | set(expected)):
             if actual.get(name) != expected.get(name):
                 print("  %s: expected %s, got %s" % (name, expected.get(name), actual.get(name)))
         return 1
-    print("\ntrust-path counts match %s" % os.path.basename(args.expected))
-    return 0
+    print("\ntrust-path counts match %s%s" % (
+        os.path.basename(args.expected),
+        " for the %d repositories measured" % len(actual) if skipped else ""))
+    return 2 if skipped else 0
 
 
 if __name__ == "__main__":

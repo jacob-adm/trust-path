@@ -131,3 +131,48 @@ class RunTests(unittest.TestCase):
         code, out = self.run_main()
         self.assertEqual(code, 1)
         self.assertIn("DIFFERENT", out)
+
+    def add_missing_repository(self):
+        """Put a repository that does not exist first in the corpus."""
+        with open(self.corpus) as f:
+            corpus = json.load(f)
+        self.gone = os.path.join(self.tmp, "gone")
+        with open(self.corpus, "w") as f:
+            json.dump([{"url": self.gone, "commit": "f" * 40}] + corpus, f)
+
+    def run_main_err(self, *extra):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, out = self.run_main(*extra)
+        return code, out, err.getvalue()
+
+    def test_repository_that_cannot_be_fetched_does_not_hide_the_rest(self):
+        self.assertEqual(self.run_main("--update")[0], 0)
+        self.add_missing_repository()
+        for _ in range(2):  # the second run must not trip over what the first one left
+            code, out, err = self.run_main_err()
+            self.assertEqual(code, 2)
+            self.assertIn("repo @ 0123456789ab (1 workflow files)", out)
+            self.assertIn("counts match expected.json for the 1 repositories measured", out)
+            self.assertIn("1 of 2 repositories could not be fetched", err)
+            self.assertIn(self.gone + ": git fetch: exit 128", err)
+
+    def test_difference_is_reported_when_a_repository_is_skipped(self):
+        self.add_missing_repository()
+        with open(self.expected, "w") as f:
+            json.dump({"repo": {"records": 3}, "gone": {"records": 1}}, f)
+        code, out, err = self.run_main_err()
+        self.assertEqual(code, 1)
+        self.assertIn("  repo: expected", out)
+        self.assertNotIn("  gone: expected", out)
+        self.assertIn("1 of 2 repositories could not be fetched", err)
+
+    def test_update_keeps_the_counts_of_a_skipped_repository(self):
+        self.add_missing_repository()
+        with open(self.expected, "w") as f:
+            json.dump({"gone": {"records": 1}, "dropped from corpus": {"records": 1}}, f)
+        self.assertEqual(self.run_main_err("--update")[0], 2)
+        with open(self.expected) as f:
+            written = json.load(f)
+        self.assertEqual(sorted(written), ["gone", "repo"])
+        self.assertEqual(written["gone"], {"records": 1})
