@@ -829,6 +829,19 @@ class Repo(object):
                 entries.add((i, "event text read by agent"))
                 details[i] = agent_detail(action, with_, (job.get("if"), step.get("if")))
 
+        # A token given to actions/checkout is written to the checkout's git
+        # configuration, unless persist-credentials is false, so every later
+        # step of the job can read it. stored maps it to the first such step;
+        # a source reaches it at that step or, if later, where it enters.
+        stored = {}
+        for i, step in enumerate(steps):
+            with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+            if _action(step.get("uses")) == "actions/checkout" and \
+                    str(with_.get("persist-credentials", "true")).strip().lower() != "false":
+                # The job's own token is already a sink through its permissions.
+                for name in allowed(secret_names(with_.get("token"))) - set(TOKEN_SECRETS):
+                    stored.setdefault(name, i + 1)
+
         for start, what in sorted(entries):
             source = "%s:%s" % (ctx.chain, what)
             entry = details[start] if what == "event text read by agent" else "-"
@@ -838,6 +851,7 @@ class Repo(object):
                 step = steps[i]
                 held = allowed(secret_names([step.get("run"), step.get("with"),
                                              step.get("env")]))
+                held |= set(n for n, first in stored.items() if i == max(start, first))
                 for sink in held:
                     records.add(Record(source, rel, job_id, _label(step, i), sink, entry))
                 action = _action(step.get("uses"))
