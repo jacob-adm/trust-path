@@ -66,7 +66,8 @@ most-starred repositories: every cache path, 13 in all, and 17 others at random.
 longer reports are cache paths.
 
 An AI agent read the 27 against the workflow files and, where a path depended on it, the code of
-the action or script involved. A person has not labelled them. The result:
+the action or script involved. The maintainer then accepted its readings without changes; no
+second person labelled the paths independently. The result:
 
 | Entry | Paths | Real | Text only | Unsure | Not real |
 | --- | --- | --- | --- | --- | --- |
