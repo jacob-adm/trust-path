@@ -72,6 +72,26 @@
     "commit": "e5af7e7a569e0af691672831524b372e304faf12"
   },
   {
+    "url": "https://github.com/google-gemini/gemini-cli",
+    "commit": "a962e1e8aa96372ebf702478e4b6f6f706892a2d"
+  },
+  {
+    "url": "https://github.com/Genesis-Embodied-AI/genesis-world",
+    "commit": "1b0fa6340ec76f0b711b880cb9fc2cf4925807a6"
+  },
+  {
+    "url": "https://github.com/cybersemics/em",
+    "commit": "9d25cb5a97b4c7aeddef77f772bd8d9624a2ebd6"
+  },
+  {
+    "url": "https://github.com/njayp/ophis",
+    "commit": "3d233b96cdf368ef1e14b44f5a11ffefca54b01e"
+  },
+  {
+    "url": "https://github.com/imjasonh/gcp-metrics-action",
+    "commit": "56baa7e9e3e4fecdba63a0cb7647aeabe830993b"
+  },
+  {
     "path": "fixtures/agents"
   }
 ]
