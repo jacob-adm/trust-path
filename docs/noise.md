@@ -66,15 +66,16 @@ most-starred repositories: every cache path, 13 in all, and 17 others at random.
 longer reports are cache paths.
 
 An AI agent read the 27 against the workflow files and, where a path depended on it, the code of
-the action or script involved. The maintainer then accepted its readings without changes; no
+the action or script involved. A maintainer reviewed the readings; one artifact path first read
+as real was corrected to text only after reading the upstream workflow that produces its data. No
 second person labelled the paths independently. The result:
 
 | Entry | Paths | Real | Text only | Unsure | Not real |
 | --- | --- | --- | --- | --- | --- |
 | Cache | 10 | 0 | 0 | 0 | 10 |
 | AI agent | 7 | 3 | 0 | 2 | 2 |
-| Expression, head code or artifact | 10 | 1 | 5 | 0 | 4 |
-| All | 27 | 4 | 5 | 2 | 16 |
+| Expression, head code or artifact | 10 | 0 | 6 | 0 | 4 |
+| All | 27 | 3 | 6 | 2 | 16 |
 
 - **Real**: outsider input can steer what the credential does, or reaches an AI agent that holds it.
   For one agent path, someone with write access has to call the agent first.
