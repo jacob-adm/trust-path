@@ -19,7 +19,7 @@ repositories whose workflows are vulnerable on purpose:
 [step-security/github-actions-goat](https://github.com/step-security/github-actions-goat). The
 third is [TanStack/router](https://github.com/TanStack/router) at `b1c061a`, the commit on `main`
 before the May 2026 worm, whose path ran through the Actions cache (see
-[The Actions cache](model.md#the-actions-cache)). Fifteen more are repositories at the
+[The Actions cache](model.md#the-actions-cache)). Twenty more are repositories at the
 commit before a documented incident, listed in [Incidents](#incidents).
 `--corpus FILE` runs another list in the same format.
 
@@ -88,9 +88,28 @@ are reported, one in part, and 3 are missed; the rows say which are reported by 
 | cline/cline, second step | same | The agent's job poisons the Actions cache that the nightly publish jobs restore, which hold `VSCE_PAT`, `OVSX_PAT` and `NPM_RELEASE_TOKEN` | Missed by 0.10.1: only a job that runs pull request code was treated as a cache writer. Reported from 0.11.0 (`cache`, from the triage agent to the publish jobs' tokens) |
 | [elementary-data/elementary](https://github.com/elementary-data/elementary) `e5af7e7` | April 2026, malicious 0.23.3 ([StepSecurity](https://www.stepsecurity.io/blog/elementary-data-compromised-on-pypi-and-ghcr-forged-release-pushed-via-github-actions-script-injection)) | `update_pylon_issue.yml`: `issue_comment` pastes the comment body into `run:` | Reported (`expression`, to `GITHUB_TOKEN` and `PYLON_API_KEY`) |
 
-Not replayed: campaigns that entered through stolen accounts or tokens, not through a workflow
-(tj-actions/changed-files, GhostAction, keyv), and the prt-scan campaign, whose sources do not
-name the repositories.
+Added on 22 December 2026 and measured with trust-path 0.11.0, under the same rules: five
+repositories that received fork pull requests from two accounts between 18 and 20 December 2026.
+Of the 5 paths, 4 are reported and one is reported in part.
+
+| Repository and commit | Incident and source | Workflow used | trust-path |
+| --- | --- | --- | --- |
+| [google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli) `a962e1e` | 18 December 2026 ([StepSecurity](https://www.stepsecurity.io/blog/massimotest2028-pull-request-ci-attack), [SafeDep](https://safedep.io/blog/fork-pull-request-secret-theft-gemini-cli-supabase)); the fork's code ran | `chained_e2e.yml`: `workflow_run` checks out the fork's repository and commit, whose names pass through an artifact and job outputs, and runs its scripts | In part: the job and `GEMINI_API_KEY` are reported, but the entry is given as the upstream run's artifact (`artifact`), not as a checkout of the pull request head (`head-code`) |
+| [Genesis-Embodied-AI/genesis-world](https://github.com/Genesis-Embodied-AI/genesis-world) `1b0fa63` | 19 December 2026 (same sources), and again on 20 December ([SafeDep](https://safedep.io/blog/fork-pull-request-attack-returns-trpc-chakra-ui-genesis)); the fork's code ran | `nyx_plugin.yml`: `workflow_run` checks out the pull request head and installs it, in a job that uses a token for a private repository | Reported (`head-code`, to `GENESIS_REPO_CONTENTS_READ_ONLY_ACCESS_TOKEN`) |
+| [cybersemics/em](https://github.com/cybersemics/em) `9d25cb5` | 20 December 2026 ([SafeDep](https://safedep.io/blog/fork-pull-request-attack-returns-trpc-chakra-ui-genesis)); the script stopped on a syntax error | `vercel-preview.yml`, `android.yml` and `ios.yml`: `pull_request_target` checks out the pull request head and runs a local action from it. The source names the first; the other two are the ones in the repository that match its description | Reported in all three (`head-code`, to `VERCEL_TOKEN`, or to `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`) |
+| [njayp/ophis](https://github.com/njayp/ophis) `3d233b9` | 19 December 2026 ([StepSecurity](https://www.stepsecurity.io/blog/massimotest2028-pull-request-ci-attack)); the workflow did not start, according to [SafeDep](https://safedep.io/blog/fork-pull-request-secret-theft-gemini-cli-supabase) | `pull-request.yaml`: `pull_request_target` checks out the pull request head and runs an AI agent on it | Reported (`agent`, `gate=anyone`, to `ANTHROPIC_API_KEY`) |
+| [imjasonh/gcp-metrics-action](https://github.com/imjasonh/gcp-metrics-action) `56baa7e` | 19 December 2026 (same sources); the workflow did not start | `use-action.yaml`: `pull_request_target` checks out the pull request head and runs `uses: ./` from it | Reported (`head-code`, to `SERVICE_ACCOUNT_KEY`) |
+
+Not replayed:
+
+- campaigns that entered through stolen accounts or tokens, not through a workflow
+  (tj-actions/changed-files, GhostAction, keyv), and zotero-mcp-server, where stolen credentials
+  are suspected and no workflow is named as the way in;
+- the prt-scan campaign, whose sources do not name the repositories;
+- in the December 2026 campaign, the repositories attacked through Vercel, Netlify or WP Engine
+  preview builds, which are not workflow files, and hazelcast/hazelcast and
+  unknownsideofme/server-health-restoration-agent, for which the source names no workflow or
+  credential.
 
 ## Output
 

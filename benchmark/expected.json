@@ -76,6 +76,38 @@
     "records": 22,
     "refused": 0
   },
+  "em": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "artifact": 4,
+      "cache": 219,
+      "head-code": 21
+    },
+    "records": 244,
+    "refused": 0
+  },
+  "gcp-metrics-action": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "head-code": 1
+    },
+    "records": 1,
+    "refused": 0
+  },
+  "gemini-cli": {
+    "agent_files_by_gate": {
+      "none": 2
+    },
+    "by_category": {
+      "agent": 24,
+      "artifact": 33,
+      "cache": 101,
+      "expression": 16,
+      "head-code": 12
+    },
+    "records": 186,
+    "refused": 0
+  },
   "generator": {
     "agent_files_by_gate": {},
     "by_category": {
@@ -83,6 +115,15 @@
       "head-code": 4
     },
     "records": 82,
+    "refused": 0
+  },
+  "genesis-world": {
+    "agent_files_by_gate": {},
+    "by_category": {
+      "artifact": 9,
+      "head-code": 2
+    },
+    "records": 11,
     "refused": 0
   },
   "github-actions-goat": {
@@ -120,6 +161,17 @@
       "expression": 3
     },
     "records": 27,
+    "refused": 0
+  },
+  "ophis": {
+    "agent_files_by_gate": {
+      "anyone": 1
+    },
+    "by_category": {
+      "agent": 4,
+      "head-code": 4
+    },
+    "records": 8,
     "refused": 0
   },
   "platform": {
