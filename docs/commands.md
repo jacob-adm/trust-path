@@ -1,8 +1,8 @@
 # Command
 
 ```
-trust-path [--forge FORGE] [--json | --audit-json] [--baseline FILE] DIR
-trust-path [--forge FORGE] [--json | --audit-json] [--baseline FILE] --ref REF [DIR]
+trust-path [--forge FORGE] [--cache-mode-default MODE] [--json | --audit-json] [--baseline FILE] DIR
+trust-path [--forge FORGE] [--cache-mode-default MODE] [--json | --audit-json] [--baseline FILE] --ref REF [DIR]
 ```
 
 `DIR` is a repository checkout. trust-path reads the workflow files in `DIR/.github/workflows`
@@ -32,6 +32,16 @@ and [FAQ](https://docs.gitea.com/usage/actions/faq); Forgejo's
 directories and events, the `ListWorkflows` code of each forge. Not modelled: a Gitea server's
 `WORKFLOW_DIRS` setting (the default list is used), Gitea's different `permissions:` scopes
 (the GitHub scopes are read), and Gitea ignoring `environment:`.
+
+## Cache access of untrusted runs
+
+`--cache-mode-default read` (the default) or `--cache-mode-default write` sets the Actions cache
+access an untrusted run has when its workflow sets no `cache-mode`. GitHub has given such runs
+read access only since 26 June 2026. Use `write` to check a commit against the earlier behaviour,
+or for a GitHub Enterprise Server that does not have the change. It has no effect with
+`--forge gitea` or `--forge forgejo`. See [The Actions cache](model.md#the-actions-cache).
+
+## Refs and baselines
 
 With `--ref REF`, trust-path reads the workflow directory from git at `REF` (a branch, tag or commit)
 in the repository at `DIR`, which defaults to the current directory. Nothing is checked out and

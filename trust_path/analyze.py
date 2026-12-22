@@ -280,6 +280,13 @@ NO_CACHE_ACTIONS = ("actions/checkout", "actions/upload-artifact", "actions/down
                     "actions/deploy-pages", "actions/configure-pages")
 CACHE_READER_TRIGGERS = ("push", "schedule", "workflow_dispatch", "release", "merge_group",
                          "repository_dispatch")
+CACHE_MODE_DEFAULTS = ("read", "write")
+
+
+def cache_mode(wf, job):
+    """The cache-mode in force in a job (its own, else the workflow's), or None."""
+    mode = job.get("cache-mode")
+    return wf.get("cache-mode") if mode is None else mode
 
 
 def cache_step(step):
@@ -584,9 +591,13 @@ class Repo(object):
     `refused` as sorted (file, reason) pairs and left out. A job that calls a
     missing local workflow is listed there too, but its file is still read."""
 
-    def __init__(self, root, ref=None, forge="github"):
+    def __init__(self, root, ref=None, forge="github", cache_mode_default="read"):
         if forge not in FORGE_DIRS:
             raise AnalysisError("unknown forge %s (one of %s)" % (forge, ", ".join(FORGES)))
+        if cache_mode_default not in CACHE_MODE_DEFAULTS:
+            raise AnalysisError("unknown cache-mode default %s (one of %s)" % (
+                cache_mode_default, ", ".join(CACHE_MODE_DEFAULTS)))
+        self.cache_mode_default = cache_mode_default
         self.root = root
         self.forge = forge
         self.workflows = {}
@@ -674,13 +685,18 @@ class Repo(object):
     def _cache(self, records):
         """Paths through the Actions cache: a job that checks out or fetches pull
         request code in an untrusted run, and a job in a push, release or other
-        default-branch run that uses the same cache step afterwards."""
+        default-branch run that uses the same cache step afterwards. On GitHub the
+        first job must be able to save to the cache and the second to restore it."""
+        github = self.forge == "github"  # the other forges have no cache-mode
         writers = []  # (source, workflow, job, cache step names)
         for rel in sorted(self.workflows):
             for ctx in self.contexts_for(rel):
                 if ctx.trigger in _REVIEW:
                     continue
                 for job_id, job in sorted(self.workflows[rel]["jobs"].items()):
+                    mode = cache_mode(self.workflows[rel], job) or self.cache_mode_default
+                    if github and mode in ("read", "none"):
+                        continue
                     steps = [x if isinstance(x, dict) else {} for x in job.get("steps") or []]
                     checkouts = head_checkouts(steps)
                     for i, step in enumerate(steps):
@@ -711,6 +727,8 @@ class Repo(object):
             if not set(triggers_of(wf)) & set(CACHE_READER_TRIGGERS):
                 continue
             for job_id, job in sorted(wf["jobs"].items()):
+                if github and cache_mode(wf, job) in ("none", "write-only"):
+                    continue
                 steps = [x if isinstance(x, dict) else {} for x in job.get("steps") or []]
                 perms = job["permissions"] if "permissions" in job else wf.get("permissions")
                 sinks = _permissions(perms)

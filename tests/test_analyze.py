@@ -10,8 +10,10 @@ from trust_path.analyze import AnalysisError, Repo, shell_sink_variables
 def analyse(**workflows):
     """Analyse a repository made of the given name=text workflow files and
     return its records as (source, workflow, job, step, sink) tuples; with
-    detail=True, as (source, workflow, job, step, sink, detail) tuples."""
+    detail=True, as (source, workflow, job, step, sink, detail) tuples.
+    options= are passed to Repo."""
     width = 6 if workflows.pop("detail", False) else 5
+    options = workflows.pop("options", {})
     tmp = tempfile.mkdtemp()
     try:
         wdir = os.path.join(tmp, ".github", "workflows")
@@ -19,7 +21,7 @@ def analyse(**workflows):
         for name, text in workflows.items():
             with open(os.path.join(wdir, name + ".yml"), "w") as f:
                 f.write(textwrap.dedent(text))
-        return sorted(set(tuple(r)[:width] for r in Repo(tmp).analyse()))
+        return sorted(set(tuple(r)[:width] for r in Repo(tmp, **options).analyse()))
     finally:
         shutil.rmtree(tmp)
 
@@ -965,6 +967,7 @@ if __name__ == "__main__":
 
 CACHE_WRITER = """
     on: pull_request_target
+    cache-mode: write
     permissions:
       contents: read
     jobs:
@@ -1039,6 +1042,7 @@ AGENT_WRITER = """
     on:
       issues:
         types: [opened]
+    cache-mode: write
     jobs:
       triage:%s
         runs-on: ubuntu-latest
@@ -1077,3 +1081,63 @@ class AgentCacheWriterTests(unittest.TestCase):
         self.assertEqual(self.records(reader="actions/stale@v9"), [])
         node = "actions/setup-node@v4\n            with:\n              cache: npm"
         self.assertTrue(self.records(reader=node))
+
+
+class CacheModeTests(unittest.TestCase):
+    """GitHub gives an untrusted run read-only access to the default branch's
+    cache unless the workflow or the job sets a cache-mode that can save."""
+
+    SETUP = "org/config/.github/setup@main"
+
+    def records(self, workflow="", job="", reader="", **options):
+        writer = (CACHE_WRITER % self.SETUP).replace("    cache-mode: write\n", workflow)
+        writer = writer.replace("        runs-on:", job + "        runs-on:")
+        release = (CACHE_READER % ("push", self.SETUP)).replace(
+            "        runs-on:", reader + "        runs-on:")
+        return [r for r in analyse(bench=writer, release=release, options=options)
+                if ">cache:" in r[0]]
+
+    def test_untrusted_run_cannot_save_by_default(self):
+        self.assertEqual(self.records(), [])
+
+    def test_workflow_or_job_can_opt_in(self):
+        for mode in ("write", "write-only"):
+            with self.subTest(mode):
+                self.assertTrue(self.records(workflow="    cache-mode: %s\n" % mode))
+                self.assertTrue(self.records(job="        cache-mode: %s\n" % mode))
+
+    def test_job_value_overrides_the_workflow_value(self):
+        self.assertEqual(self.records(workflow="    cache-mode: write\n",
+                                      job="        cache-mode: read\n"), [])
+        self.assertTrue(self.records(workflow="    cache-mode: none\n",
+                                     job="        cache-mode: write\n"))
+
+    def test_value_that_cannot_be_read_counts_as_able_to_save(self):
+        self.assertTrue(self.records(job="        cache-mode: ${{ vars.CACHE_MODE }}\n"))
+
+    def test_write_default_reports_the_paths_of_earlier_attacks(self):
+        self.assertTrue(self.records(cache_mode_default="write"))
+        self.assertEqual(self.records(job="        cache-mode: read\n",
+                                      cache_mode_default="write"), [])
+
+    def test_unknown_default_is_refused(self):
+        with self.assertRaises(AnalysisError):
+            self.records(cache_mode_default="none")
+
+    def test_reader_that_may_not_restore_is_not_reached(self):
+        for mode, reached in (("read", True), ("write", True), ("none", False),
+                              ("write-only", False)):
+            with self.subTest(mode):
+                self.assertEqual(bool(self.records(workflow="    cache-mode: write\n",
+                                                   reader="        cache-mode: %s\n" % mode)),
+                                 reached)
+
+    def test_open_agent_cannot_save_by_default(self):
+        triage = (AGENT_WRITER % ("", "*", "Bash")).replace("    cache-mode: write\n", "")
+        release = CACHE_READER % ("schedule", "actions/cache@v4")
+
+        def cached(**options):
+            return [r for r in analyse(triage=triage, release=release, options=options)
+                    if ">cache:" in r[0]]
+        self.assertEqual(cached(), [])
+        self.assertTrue(cached(cache_mode_default="write"))

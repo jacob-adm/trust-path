@@ -17,7 +17,11 @@
 
 - **Settings outside the files.** The repository's default token permissions, which secrets
   exist and where (repository, organisation, environment), environment protection rules, and the
-  setting that sends secrets to fork pull request workflows in private repositories.
+  setting that sends secrets to fork pull request workflows in private repositories. Also the
+  Actions event policy: since 2 December 2026 GitHub blocks `pull_request_target` in public
+  repositories unless a policy allows it
+  ([announcement](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2)).
+  trust-path reports a `pull_request_target` path whether or not the workflow is allowed to run.
 - **Composite and JavaScript actions.** It does not read the code of the actions a step uses,
   local (`uses: ./path`) or remote, so an action that reads the event payload itself is only
   modelled for the AI agent actions listed in [How trust-path finds paths](model.md).
@@ -38,6 +42,8 @@
   [The Actions cache](model.md#the-actions-cache)); cache keys are not compared, and pull request
   code that writes the cache without a cache step in its job, for example through the runner's
   cache token, is not modelled.
+  A runner provider that replaces GitHub's cache with its own may not make it read-only for untrusted
+  runs; for such a repository use `--cache-mode-default write`.
 - **Unsafe use of an environment variable.** Untrusted text assigned to a variable in `env:` is
   reported only where a `run:` line names the variable together with `eval`, `sh -c` (or `bash`,
   `dash`, `ksh`, `zsh`) or `GITHUB_ENV`. The check reads lines, not shell syntax: it misses a

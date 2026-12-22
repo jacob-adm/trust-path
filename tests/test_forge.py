@@ -173,5 +173,29 @@ class EventTests(unittest.TestCase):
                 self.assertEqual(len(analyse(forge, files)), want)
 
 
+class CacheTests(unittest.TestCase):
+    def test_only_github_makes_the_cache_read_only_for_untrusted_runs(self):
+        shape = """
+            on: %s
+            jobs:
+              j:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+                    with:
+                      ref: ${{ github.event.pull_request.head.sha }}
+                  - uses: actions/cache@v4
+                  - run: make
+                    env:
+                      T: ${{ secrets.T }}
+            """
+        for forge, reported in (("github", False), ("gitea", True), ("forgejo", True)):
+            with self.subTest(forge):
+                recs = analyse(forge, {
+                    ".github/workflows/pr.yml": shape % "pull_request_target",
+                    ".github/workflows/release.yml": shape % "push"})
+                self.assertEqual(any(">cache:" in r[0] for r in recs), reported)
+
+
 if __name__ == "__main__":
     unittest.main()

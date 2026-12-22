@@ -30,7 +30,8 @@ check many more things. They report an untrusted input, a broad secret or a broa
 place in a file where it appears. trust-path adds four things: it pairs each source with the
 secret, permission or environment it reaches; it follows a source from one workflow to the next
 through `workflow_run` chains and local reusable workflows; it follows pull request code through
-the Actions cache to the release and push jobs that restore it, the path of the TanStack worm;
+the Actions cache to the release and push jobs that restore it, the path of the TanStack worm,
+where the workflow lets that code save to the cache (GitHub blocks this by default since June 2026);
 and it treats AI agent actions as sinks. See [Using it with other tools](https://github.com/jacob-adm/trust-path/blob/main/docs/other-tools.md).
 
 It is one of six audit tools that print the same result format with `--audit-json`.

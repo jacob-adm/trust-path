@@ -9,7 +9,8 @@
   },
   {
     "url": "https://github.com/TanStack/router",
-    "commit": "b1c061aff9185cdf5fdc08c0136382a9dce0302f"
+    "commit": "b1c061aff9185cdf5fdc08c0136382a9dce0302f",
+    "args": ["--cache-mode-default", "write"]
   },
   {
     "url": "https://github.com/nrwl/nx",
@@ -65,7 +66,8 @@
   },
   {
     "url": "https://github.com/cline/cline",
-    "commit": "627838243ef463ebaa3fe417ae2f45812596d48a"
+    "commit": "627838243ef463ebaa3fe417ae2f45812596d48a",
+    "args": ["--cache-mode-default", "write"]
   },
   {
     "url": "https://github.com/elementary-data/elementary",
