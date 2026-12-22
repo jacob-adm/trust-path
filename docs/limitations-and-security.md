@@ -25,6 +25,14 @@
 - **Composite and JavaScript actions.** It does not read the code of the actions a step uses,
   local (`uses: ./path`) or remote, so an action that reads the event payload itself is only
   modelled for the AI agent actions listed in [How trust-path finds paths](model.md).
+- **Scripts that read the event themselves.** An `actions/github-script` step that holds a secret and
+  reads the title or body from the event payload in its own code is not reported, unless an
+  untrusted expression is pasted into it or it sets a step output from that text (see
+  [How trust-path finds paths](model.md)). Reporting every such step that holds a secret was
+  measured on the 100 repositories of `benchmark/popular.json` with 0.11.0: it would add 342
+  records to the 175 there now. 148 of the 188 steps are in generated workflow files. The scripts of
+  the other 40 were read: none visibly runs the outsider's text as code, and 14 load a script file
+  from the repository, which trust-path does not read.
 - **Reusable workflows in other repositories.** It reports what a call passes to them, but does
   not follow the call.
 - **Data passed between jobs other than job outputs.** Job outputs are followed (see

@@ -63,3 +63,35 @@ maintainers already closed in a way trust-path does not read.
   ```
 
   The baseline is a file in the repository, so accepting a path is a change a reviewer sees.
+
+## An earlier sample, read again
+
+A sample of 30 paths was drawn on 23 November 2026 from what trust-path 0.6.0 reported on the 100
+most-starred repositories: every cache path, 13 in all, and 17 others at random. On 22 December
+2026 trust-path 0.11.0 was run on the same commits. It still reports 27 of the 30; the 3 it no
+longer reports are cache paths.
+
+An AI agent read the 27 against the workflow files and, where a path depended on it, the code of
+the action or script involved. A maintainer reviewed the readings; one artifact path first read
+as real was corrected to text only after reading the upstream workflow that produces its data. No
+second person labelled the paths independently. The result:
+
+| Entry | Paths | Real | Text only | Unsure | Not real |
+| --- | --- | --- | --- | --- | --- |
+| Cache | 10 | 0 | 0 | 0 | 10 |
+| AI agent | 7 | 3 | 0 | 2 | 2 |
+| Expression, head code or artifact | 10 | 0 | 6 | 0 | 4 |
+| All | 27 | 3 | 6 | 2 | 16 |
+
+- **Real**: outsider input can steer what the credential does, or reaches an AI agent that holds it.
+  For one agent path, someone with write access has to call the agent first.
+- **Text only**: outsider text reaches the step, but the step does one fixed thing with it, such as
+  posting a comment.
+- **Unsure**: the workflow files do not settle it.
+- **Not real**: a check in the workflow, the action or GitHub itself stops the path.
+
+The 10 cache paths fail for one reason: since 26 June 2026 an untrusted run can only read the
+default branch's cache unless its workflow opts out
+([announcement](https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/)),
+and 0.11.0 does not take that into account. All 10 are in one repository. The sample takes every
+cache path, so the totals are not an estimate for all records.
