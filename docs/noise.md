@@ -37,6 +37,12 @@ documents is no longer pull request code (7). The 12 are the 8 wrong records, 2 
 and 2 records of a job that also downloads the upstream run's build with a script, which
 trust-path does not read.
 
+A correction to the table: the 13 records counted as open, not verified, because they depend on
+cache keys are not open. GitHub has given untrusted runs read-only access to the default branch's
+cache since 26 June 2026, before this measurement. 0.12.0 follows that rule and no longer reports
+them (see [The Actions cache](model.md#the-actions-cache)). That leaves 24 of the 179 records (13%)
+open or open but not verified.
+
 Per-repository results are not published here: they describe live workflows of other projects.
 
 ## What this means for a required check

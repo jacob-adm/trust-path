@@ -78,6 +78,10 @@ Tested on 26 November 2026 in a test repository on GitHub, with trust-path 0.6.1
 
 The pre-commit hook gave the same results on the same files with pre-commit 4.7.0.
 
+From 0.12.0 the TanStack shape is reported only if its `pull_request_target` workflow or job also
+sets `cache-mode: write` or `write-only`, because GitHub otherwise blocks the save (see
+[The Actions cache](model.md#the-actions-cache)).
+
 Re-tested on 26 November 2026 with trust-path 0.7.0 in a local git
 repository: the workflow's `Report new paths` script, run with `bash -e` against a bare `origin`
 with one branch per case, and the pre-commit hook on the same files with pre-commit 4.7.0. Both

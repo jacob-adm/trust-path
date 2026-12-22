@@ -78,7 +78,18 @@ one of its inputs is set from untrusted input.
 
 A run of a `pull_request_target`, `issue_comment`, `workflow_run` or other untrusted trigger
 belongs to the default branch, so the caches its jobs save can be restored by later runs on that
-branch. When such a job checks out or fetches pull request code (the head-code entries above),
+branch. Since 26 June 2026 GitHub lets such a run only read that cache
+([announcement](https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/)),
+unless the workflow or the job sets
+[`cache-mode`](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
+to `write` or `write-only`. trust-path therefore reports a cache path only from a job that sets
+one of these, a job's value overriding the workflow's. A value it cannot read, such as an
+expression, counts as able to save. A job whose own `cache-mode` is `none` or `write-only` cannot
+restore a cache and is not reached. `--cache-mode-default write` applies the rule from before that
+date, when a run without `cache-mode` could save. With `--forge gitea` or `--forge forgejo` every
+run can save, and `cache-mode` is not read.
+
+When a job that can save checks out or fetches pull request code (the head-code entries above),
 the cache steps that follow the entry can save whatever that code leaves behind. trust-path then
 follows the cache to every job, in a workflow triggered by `push`, `schedule`,
 `workflow_dispatch`, `release`, `merge_group` or `repository_dispatch`, that uses the same cache
@@ -106,7 +117,8 @@ the cache that the nightly publish workflow restored.
 This is the path of the TanStack worm of May 2026: `bundle-size.yml` ran fork code under
 `pull_request_target`, the shared setup action saved the poisoned cache, and `release.yml`
 restored it on a push to `main` with `id-token: write`. The benchmark runs trust-path on
-TanStack/router at the commit before the attack.
+TanStack/router at the commit before the attack, with `--cache-mode-default write`, as GitHub
+worked then.
 
 ## AI agent actions
 

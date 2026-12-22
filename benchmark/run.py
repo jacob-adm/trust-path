@@ -144,7 +144,8 @@ def main(argv=None):
                 except RuntimeError as e:
                     skipped[name] = (repo["url"], e)
                     continue
-            p = _run([sys.executable, "-m", "trust_path", "--json", dest],
+            # "args": options this entry needs, such as the cache rules of the attack's date.
+            p = _run([sys.executable, "-m", "trust_path", "--json"] + repo.get("args", []) + [dest],
                      cwd=os.path.dirname(HERE), ok=(0, 1, 2))
             records = json.loads(p.stdout)
             refused = len(p.stderr.splitlines())

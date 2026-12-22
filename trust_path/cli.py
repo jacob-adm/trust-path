@@ -5,7 +5,7 @@ import json
 import sys
 
 from . import __version__, audit
-from .analyze import FORGES, AnalysisError, Repo
+from .analyze import CACHE_MODE_DEFAULTS, FORGES, AnalysisError, Repo
 
 FIELDS = ("source", "workflow", "job", "step", "sink", "detail")
 
@@ -67,6 +67,11 @@ def main(argv=None):
                              "of .gitea/workflows and .github/workflows) or forgejo (the first of "
                              ".forgejo/workflows, .gitea/workflows and .github/workflows); "
                              "default github")
+    parser.add_argument("--cache-mode-default", choices=CACHE_MODE_DEFAULTS, default="read",
+                        help="the Actions cache access GitHub gives an untrusted run whose "
+                             "workflow sets no cache-mode: read (GitHub since 26 June 2026, the "
+                             "default) or write (before that date, and on a GitHub Enterprise "
+                             "Server without the change); not used with --forge gitea or forgejo")
     form = parser.add_mutually_exclusive_group()
     form.add_argument("--json", action="store_true", help="write a JSON array of records")
     form.add_argument("--audit-json", action="store_true",
@@ -88,7 +93,7 @@ def main(argv=None):
         return 2
     try:
         known = _baseline(args.baseline) if args.baseline else set()
-        repo = Repo(args.dir or ".", args.ref, args.forge)
+        repo = Repo(args.dir or ".", args.ref, args.forge, args.cache_mode_default)
         records = repo.analyse()
     except AnalysisError as e:
         sys.stderr.write("trust-path: %s\n" % e)
