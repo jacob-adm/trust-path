@@ -39,6 +39,9 @@ of the source field after the last `:`.
 | `step output of pull request head.ref` (or `head.label`, `title`, `body`) | In a run started by an untrusted trigger, the step's `run:` or `with:` expands an output that an earlier `actions/github-script` step set with `core.setOutput` from that field of a pull request, issue or comment, directly or through a variable the script assigns it to. |
 | `event text read by agent` | An AI agent action (list below). These actions can read the triggering issue, comment or pull request themselves, through the event or their tools, so trust-path treats them as receiving untrusted text in any untrusted run. |
 
+Names in `${{ }}` expressions are matched in any letter case, as `github.event.Comment.Body` and
+`github.event.comment.body` are the same context. Records give `github` names in lower case.
+
 Under `pull_request_review` and `pull_request_review_comment`, only the review and comment text
 count: pull request fields and head checkouts are written by the pull request's author, and runs
 for fork pull requests get no secrets and a read-only token.
@@ -167,7 +170,8 @@ Every value is read as text.
 It refuses a file, naming it and the line (exit status 2; the other files are still read), that
 has tags (`!`), merge keys (`<<`), complex keys (`?`), an anchor or alias on a mapping key or inside a
 flow collection, an alias with no anchor before it, aliases that expand to more than 100,000 values, directives
-(`%`), several documents in one file, tabs in indentation, duplicate keys, a block scalar line less
+(`%`), several documents in one file, the characters U+0085, U+2028 and U+2029 (some YAML readers
+end a line at them and others do not, so a comment can hide a trigger from one of the two), tabs in indentation, duplicate keys, a block scalar line less
 indented than its block, unknown escapes in double-quoted scalars, nesting too deep to read (about
 a thousand levels) and flow mapping keys without a `:`. It never guesses at a construct it does not
 read.

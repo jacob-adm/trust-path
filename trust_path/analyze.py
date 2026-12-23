@@ -84,7 +84,7 @@ def shell_sink_variables(script, sink=None):
     names = set()
     if not isinstance(script, str):
         return names
-    for line in script.replace("\\\n", " ").splitlines():
+    for line in script.replace("\\\n", " ").split("\n"):
         if (sink or SHELL_SINK).search(line):
             names.update(m.upper() for m in _SHELL_VAR.findall(line))
     return names
@@ -106,7 +106,7 @@ def name_list_variables(script):
     names, direct = set(), False
     if not isinstance(script, str):
         return names, direct
-    for line in script.replace("\\\n", " ").splitlines():
+    for line in script.replace("\\\n", " ").split("\n"):
         m = _ASSIGN.match(line)
         if m and NAME_LIST.search(m.group(2)):
             names.add(m.group(1).upper())
@@ -163,8 +163,8 @@ AGENT_UNGATED = (
 )
 # What an `if:` condition tests when it restricts who started the run.
 _IF_TESTS = (
-    ("actor", re.compile(r"github\.(triggering_)?actor\b|\b(sender|user)\.login\b")),
-    ("author_association", re.compile(r"\bauthor_association\b")),
+    ("actor", re.compile(r"github\.(triggering_)?actor\b|\b(sender|user)\.login\b", re.I)),
+    ("author_association", re.compile(r"\bauthor_association\b", re.I)),
 )
 _CLAUDE_FLAGS = re.compile(
     r"--(allowed-?tools|disallowed-?tools|permission-mode|dangerously-skip-permissions)"
@@ -193,7 +193,7 @@ WRITE_SCOPES = ("actions", "checks", "contents", "discussions", "id-token", "iss
 _EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
 _CONTEXT = re.compile(
     r"(?<![\w.-])(github|gitea|forgejo|forge|inputs|secrets|env|steps|needs)"
-    r"((?:\.[A-Za-z_*][\w*-]*|\[[^\]]*\])*)")
+    r"((?:\.[A-Za-z_*][\w*-]*|\[[^\]]*\])*)", re.I)
 # Gitea defines gitea as the github context, Forgejo forgejo and forge; neither name means
 # anything on GitHub, so they are read as github everywhere.
 _CONTEXT_ALIASES = {"gitea": "github", "forgejo": "github", "forge": "github"}
@@ -218,7 +218,9 @@ def _norm(name):
 
 def contexts(value):
     """Context names (github..., inputs..., secrets...) used inside the
-    ${{ }} expressions of a string, a list or a mapping."""
+    ${{ }} expressions of a string, a list or a mapping. Expressions ignore
+    letter case: a github name is given in lower case, any other as written
+    after its first part."""
     found = set()
     for text in _strings(value):
         for expr in _EXPR.findall(text):
@@ -226,7 +228,10 @@ def contexts(value):
             expr = re.sub(r"\[\s*'([\w-]+)'\s*\]", r".\1", expr)
             expr = re.sub(r"'[^']*'", "''", expr)
             for m in _CONTEXT.finditer(expr):
-                found.add(_norm(_CONTEXT_ALIASES.get(m.group(1), m.group(1)) + m.group(2)))
+                root = m.group(1).lower()
+                root = _CONTEXT_ALIASES.get(root, root)
+                rest = m.group(2).lower() if root == "github" else m.group(2)
+                found.add(_norm(root + rest))
     return found
 
 
@@ -244,11 +249,12 @@ def _strings(value):
 
 
 def untrusted(names, trigger, tainted_inputs):
-    """The untrusted contexts among `names` for a run started by `trigger`."""
+    """The untrusted contexts among `names` for a run started by `trigger`;
+    tainted_inputs are in lower case."""
     out = set()
     for name in names:
         if name.startswith("inputs."):
-            if name.split(".")[1] in tainted_inputs:
+            if name.split(".")[1].lower() in tainted_inputs:
                 out.add(name)
             continue
         for pattern, triggers in UNTRUSTED_CONTEXTS:
@@ -315,7 +321,7 @@ def _action(uses):
     return "/".join(uses.split("@")[0].split("/")[:2]).lower()
 
 
-_STEP_OUTPUT = re.compile(r"\bsteps\.([A-Za-z_][\w-]*)\.outputs\.")
+_STEP_OUTPUT = re.compile(r"\bsteps\.([A-Za-z_][\w-]*)\.outputs\.", re.I)
 
 
 def upstream_artifact(action, with_):
@@ -351,7 +357,9 @@ def head_checkouts(steps):
     carriers, out = set(), set()
 
     def head(text):
+        # Letter case is ignored in expressions only: $HEAD_SHA is a shell variable.
         return isinstance(text, str) and (HEAD_REFS.search(text) is not None or any(
+            HEAD_REFS.search(n) for n in contexts(text) if n.startswith("github.")) or any(
             m.lower() in carriers for m in _STEP_OUTPUT.findall(text)))
 
     for i, step in enumerate(steps):
@@ -366,7 +374,7 @@ def head_checkouts(steps):
         env = step.get("env") if isinstance(step.get("env"), dict) else {}
         head_vars = set(k.upper() for k, v in env.items() if head(v))
         run = step.get("run") if isinstance(step.get("run"), str) else ""
-        lines = [l for l in run.replace("\\\n", " ").splitlines() if OUTPUT_SINK.search(l)]
+        lines = [l for l in run.replace("\\\n", " ").split("\n") if OUTPUT_SINK.search(l)]
         if any(head(v) for v in with_.values()) or any(
                 head(l) or head_vars & set(m.upper() for m in _SHELL_VAR.findall(l))
                 for l in lines):
@@ -782,7 +790,7 @@ class Repo(object):
             if ctx.secrets_allowed is None:
                 return names
             return set(n for n in names if n in TOKEN_SECRETS
-                       or n[len("secrets."):] in ctx.secrets_allowed
+                       or n[len("secrets."):].lower() in ctx.secrets_allowed
                        or (n == "secrets.*" and ctx.secrets_allowed))
 
         perms = job["permissions"] if "permissions" in job else wf.get(
@@ -935,7 +943,7 @@ class Repo(object):
         if secrets == "inherit":
             passed = None if ctx.secrets_allowed is None else ctx.secrets_allowed
         elif isinstance(secrets, dict):
-            passed = frozenset(secrets)
+            passed = frozenset(name.lower() for name in secrets)
         else:
             passed = frozenset()
         perms = job["permissions"] if "permissions" in job else self.workflows[rel].get(
@@ -954,6 +962,7 @@ class Repo(object):
         target = uses[2:].split("@")[0]
         if target not in self.workflows or target in stack:
             return
-        inner = Context("%s@%s>workflow_call" % (ctx.chain, rel), ctx.trigger, tainted,
+        inner = Context("%s@%s>workflow_call" % (ctx.chain, rel), ctx.trigger,
+                        frozenset(name.lower() for name in tainted),
                         passed, perms)
         self._workflow(target, inner, records, stack + (rel,))
