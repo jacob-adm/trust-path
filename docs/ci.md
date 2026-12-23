@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install trust-path==0.9.0
+      - run: python -m pip install trust-path==0.13.0
       - name: Report new paths
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -54,7 +54,7 @@ repos:
       - id: trust-path
         name: trust-path new paths
         language: python
-        additional_dependencies: [trust-path==0.9.0]
+        additional_dependencies: [trust-path==0.13.0]
         files: ^\.github/workflows/
         pass_filenames: false
         entry: >-
@@ -107,7 +107,7 @@ and leaves the analysis of 0.7.0 unchanged.
 The pre-commit hook, with pre-commit 4.7.0, failed the first commit with the same path and
 passed the second.
 
-Re-tested on 28 November 2026 with trust-path 0.9.0, the version pinned above, in a test
+Re-tested on 28 November 2026 with trust-path 0.9.0 in a test
 repository on GitHub beside the git-surface and release-drift recipes. 0.9.0 adds `--forge` for
 Gitea and Forgejo and leaves the analysis of GitHub workflows unchanged.
 
@@ -119,6 +119,22 @@ Gitea and Forgejo and leaves the analysis of GitHub workflows unchanged.
 
 The pre-commit hook, with pre-commit 4.7.0, failed the commit of the first workflow with the same
 path and passed the commit of the second.
+
+Re-tested on 23 December 2026 with trust-path 0.13.0, the version pinned above, in a local git
+repository. The workflow's `run` steps ran in a `python:3.13-slim` container with `bash -e`, with
+one branch per case, and the pre-commit hook ran on the same files with pre-commit 4.7.0. Both gave
+the same result for each case:
+
+| Change | Check |
+| --- | --- |
+| Adds a `pull_request_target` workflow that puts the pull request title in a step that has a secret | Fails with one path, ending in `secrets.BOT_TOKEN` |
+| The same, with the name written `github.event.Pull_Request.Title` | Fails with the same path |
+| Adds a workflow with a trigger behind the line break character U+2028 | Fails: trust-path refuses the file |
+| The sonar-findbugs shape, as above | Fails with one path, ending in `secrets.PAT_TO_FORK` |
+| The TanStack shape, as above | Passes, because GitHub blocks the save |
+| The TanStack shape with `cache-mode: write` | Fails with one path, ending in `permissions.id-token:write` |
+| Adds a `pull_request` workflow with `contents: read` | Passes |
+| Changes no workflow | Passes (the hook is skipped) |
 
 ## Notes
 
