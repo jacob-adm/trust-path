@@ -50,3 +50,27 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Open the GitHub Release once PyPI has the version, so the Releases panel never
+  # trails the published package. It is a draft with generated notes: the owner adds
+  # the written notes and publishes, which is also what marks it the latest release.
+  github_release:
+    needs: publish
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write   # create the Release for the tag; nothing else
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Draft the GitHub Release for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          gh release create "$GITHUB_REF_NAME" \
+            --title "trust-path $version" \
+            --draft \
+            --generate-notes \
+            --verify-tag
