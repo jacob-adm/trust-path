@@ -840,6 +840,95 @@ def refused(**workflows):
         shutil.rmtree(tmp)
 
 
+class LetterCaseTests(unittest.TestCase):
+    """Names in ${{ }} expressions mean the same in any letter case."""
+
+    JOB = """
+        on: [issue_comment, pull_request_target]
+        jobs:
+          a:
+            runs-on: x
+            steps:
+              - id: Get
+                env:
+                  T: %s
+                run: echo "v=$T" >> "$GITHUB_OUTPUT"
+              - uses: actions/checkout@v4
+                with:
+                  ref: %s
+              - run: echo "%s"
+                env:
+                  K: %s
+        """
+
+    def test_contexts(self):
+        for lower, other in (
+                ("github.event.comment.body", "github.event.Comment.Body"),
+                ("github.event.comment.body", "GitHub.Event['Comment'].BODY"),
+                ("github.head_ref", "github.HEAD_REF"),
+                ("github.event.pull_request.head.ref", "GITHUB.event.pull_request.Head.Ref")):
+            want = analyse(w=self.JOB % ("x", "main", "${{ %s }}" % lower, "${{ secrets.K }}"))
+            self.assertIn("secrets.K", [r[4] for r in want])
+            self.assertEqual(want, analyse(w=self.JOB % (
+                "x", "main", "${{ %s }}" % other, "${{ Secrets.K }}")), other)
+
+    def test_head_checkout(self):
+        for lower, other in (
+                ("github.event.pull_request.head.sha", "github.event.pull_request.Head.SHA"),
+                ("github.head_ref", "github.Head_Ref"),
+                ("steps.get.outputs.v", "Steps.GET.Outputs.v")):
+            env = "${{ github.head_ref }}" if "steps" in lower else "x"
+            want = analyse(w=self.JOB % (env, "${{ %s }}" % lower, "x", "x"))
+            self.assertIn("checkout of pull request head", " ".join(r[0] for r in want))
+            self.assertEqual(want, analyse(w=self.JOB % (env, "${{ %s }}" % other, "x", "x")), other)
+
+    def test_shell_variable_is_not_a_context(self):
+        recs = analyse(w="""
+            on: pull_request_target
+            jobs:
+              a:
+                runs-on: x
+                steps:
+                  - id: get
+                    run: echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+                  - uses: actions/checkout@v4
+                    with:
+                      ref: ${{ steps.get.outputs.sha }}
+            """)
+        self.assertEqual(recs, [])
+
+    def test_inputs_and_passed_secrets(self):
+        recs = analyse(caller="""
+            on: issues
+            permissions: {}
+            jobs:
+              call:
+                uses: ./.github/workflows/callee.yml
+                with:
+                  Title: ${{ github.event.issue.title }}
+                secrets:
+                  npm_token: ${{ secrets.NPM }}
+            """, callee="""
+            on: workflow_call
+            jobs:
+              a:
+                runs-on: x
+                steps:
+                  - run: echo "${{ inputs.title }}"
+                    env:
+                      K: ${{ secrets.NPM_TOKEN }}
+            """)
+        self.assertEqual([(r[0].rsplit(":", 1)[1], r[4]) for r in recs],
+                         [("inputs.title", "secrets.NPM_TOKEN")])
+
+    def test_condition_on_the_actor(self):
+        text = AGENT.replace("runs-on:", "if: github.%s == 'me'\n        runs-on:")
+        inputs = "              x: y"
+        self.assertEqual(
+            analyse(w=text % ("Actor", "actions/ai-inference@v1", inputs), detail=True),
+            analyse(w=text % ("actor", "actions/ai-inference@v1", inputs), detail=True))
+
+
 class ErrorTests(unittest.TestCase):
     def test_not_a_directory(self):
         with self.assertRaises(AnalysisError):

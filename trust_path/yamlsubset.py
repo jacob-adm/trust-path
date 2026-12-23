@@ -17,6 +17,9 @@ YamlError instead of being guessed at.
 import re
 
 
+_UNUSUAL_BREAK = re.compile("[\\x85\\u2028\\u2029]")
+
+
 class YamlError(Exception):
     def __init__(self, line, message):
         Exception.__init__(self, "line %d: %s" % (line, message))
@@ -192,6 +195,12 @@ class _Parser(object):
             text = text[1:]
         self.lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         self.i = 0
+        for n, line in enumerate(self.lines):
+            # Line breaks to YAML 1.1 readers, ordinary characters to YAML 1.2 readers: a
+            # comment ends here for the one and hides what follows from the other.
+            m = _UNUSUAL_BREAK.search(line)
+            if m:
+                self.err("the line break character U+%04X is not supported" % ord(m.group()), n)
         self.anchors = {}
         self.aliased = 0
 

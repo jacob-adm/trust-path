@@ -229,6 +229,14 @@ class RefusedTests(unittest.TestCase):
             load(deep)
         self.assertEqual(cm.exception.message, "nesting is too deep")
 
+    def test_unusual_line_breaks(self):
+        # YAML 1.1 readers end the line, and so a comment, at these three; YAML 1.2 readers do not.
+        for char, name in (("\x85", "U+0085"), ("\u2028", "U+2028"), ("\u2029", "U+2029")):
+            message = "the line break character %s is not supported" % name
+            self.refused("on:\n  push:\n  # note%s  pull_request_target:\n" % char, 3, message)
+            self.refused("a: 'x%sy'\n" % char, 1, message)
+        self.assertEqual(y(r'a: "x\N\L\P"'), {"a": "x\x85\u2028\u2029"})
+
     def test_malformed(self):
         self.refused("a: [1, 2\n", 1, "unterminated flow collection")
         self.refused("a: 'x\n", 1, "unterminated quoted string")
