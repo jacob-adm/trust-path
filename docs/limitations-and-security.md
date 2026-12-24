@@ -8,7 +8,9 @@
   names a commit, `git ls-tree` to list `.github/workflows` at that commit and `git cat-file` to
   read each file. git is started without a shell, with `LC_ALL=C`, in `DIR`; nothing is checked
   out and the working tree is not read or changed. git's own configuration for that repository
-  still applies to these commands.
+  still applies to these commands, but git may not fetch, because that can run commands the
+  configuration names. In a partial clone (`git clone --filter`) with a workflow file missing,
+  `--ref` exits 2; run `git fetch --refetch --no-filter` there first.
 - It reports. It does not change workflows, block merges or decide whether a path is exploitable.
   A record means untrusted input can reach the sink under the rules in
   [How trust-path finds paths](model.md); whether that is a problem depends on what the steps do.

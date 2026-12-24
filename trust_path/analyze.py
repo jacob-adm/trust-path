@@ -518,13 +518,21 @@ Context = collections.namedtuple(
 
 
 def _git(root, *args):
-    """Run git in root without a shell and return its standard output."""
+    """Run git in root without a shell and return its standard output.
+
+    git may not use any transport: fetching a missing object of a partial
+    clone runs commands that the repository's config names."""
     try:
         p = subprocess.run(["git"] + list(args), cwd=root, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, env=dict(os.environ, LC_ALL="C"))
+                           stderr=subprocess.PIPE,
+                           env=dict(os.environ, LC_ALL="C", GIT_ALLOW_PROTOCOL="none"))
     except OSError as e:
         raise AnalysisError("cannot run git: %s" % e)
     if p.returncode:
+        if b"promisor remote" in p.stderr or (
+                b"transport '" in p.stderr and b"not allowed" in p.stderr):
+            raise AnalysisError('the repository is a partial clone and an object is missing; '
+                                'run "git fetch --refetch --no-filter" in it first')
         message = p.stderr.decode("utf-8", "replace").strip().splitlines()
         raise AnalysisError(message[-1] if message else "git %s failed" % args[0])
     return p.stdout

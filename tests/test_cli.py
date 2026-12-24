@@ -297,6 +297,26 @@ class RefTests(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertIn("secrets.OLD", p.stdout)
 
+    def test_a_missing_object_is_not_fetched(self):
+        # In a partial clone git would run the remote's uploadpack command to fetch it.
+        oid = subprocess.run(["git", "rev-parse", "one:.github/workflows/called.yml"], cwd=self.repo,
+                             check=True, stdout=subprocess.PIPE).stdout.strip().decode()
+        script, ran = (os.path.join(self.repo, name).replace("\\", "/") for name in ("f", "ran"))
+        with open(script, "w", newline="\n") as f:
+            f.write("#!/bin/sh\ntouch '%s'\nexit 1\n" % ran)
+        os.chmod(script, 0o755)
+        for key, value in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "o"),
+                           ("remote.o.promisor", "true"), ("remote.o.url", self.repo),
+                           ("remote.o.uploadpack", script)):
+            git(self.repo, "config", key, value)
+        blob = os.path.join(self.repo, ".git", "objects", oid[:2], oid[2:])
+        os.chmod(blob, 0o600)
+        os.remove(blob)
+        code, _, err = run("--ref", "one", self.repo)
+        self.assertFalse(os.path.exists(ran), "the remote's uploadpack command ran")
+        self.assertEqual(code, 2)
+        self.assertIn("partial clone", err)
+
     def test_unknown_ref(self):
         code, out, err = run("--ref", "no-such-ref", self.repo)
         self.assertEqual((code, out), (2, ""))
