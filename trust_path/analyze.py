@@ -558,13 +558,27 @@ def _git_reader(root, ref, forge="github"):
             mode, kind, oid = meta.decode().split(" ")
             if kind != "blob":
                 continue
-            rel = path.decode("utf-8", "replace")
+            try:
+                rel = path.decode("utf-8")
+            except UnicodeDecodeError:
+                # Named with \x escapes, and never read as or replaced by another file.
+                files[path.decode("utf-8", "backslashreplace")] = _refuse(
+                    "the file name is not UTF-8")
+                continue
             if mode == "120000":
-                files[rel] = None
+                files.setdefault(rel, None)
             else:
-                files[rel] = lambda oid=oid: _git(root, "cat-file", "blob", oid).decode("utf-8")
+                files.setdefault(
+                    rel, lambda oid=oid: _git(root, "cat-file", "blob", oid).decode("utf-8"))
         break
     return commit, files
+
+
+def _refuse(reason):
+    """A reader for a file that is listed but cannot be read."""
+    def read():
+        raise AnalysisError(reason)
+    return read
 
 
 def _dir_reader(root, forge="github"):

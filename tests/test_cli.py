@@ -284,6 +284,27 @@ class RefTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("unknown ref", err)
 
+    def test_file_names_that_are_not_utf8_are_refused(self):
+        # Two names that differ only in bytes that are not UTF-8 are two files; neither
+        # may be read as the other, or left out.
+        def plumb(args, data):
+            env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+            return subprocess.run(["git"] + args, cwd=self.repo, env=env, input=data, check=True,
+                                  stdout=subprocess.PIPE).stdout.strip()
+
+        def tree(*entries):
+            return plumb(["mktree", "-z"], b"".join(b"%s %s %s\t%s\0" % e for e in entries))
+        bad = plumb(["hash-object", "-w", "--stdin"], self.CALLER.encode())
+        good = plumb(["hash-object", "-w", "--stdin"], b"on: push\njobs: {}\n")
+        wdir = tree((b"100644", b"blob", bad, b"a\xfe.yml"), (b"100644", b"blob", good, b"a\xff.yml"))
+        root = tree((b"040000", b"tree", tree((b"040000", b"tree", wdir, b"workflows")), b".github"))
+        commit = plumb(["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit-tree", "-m", "names", root], b"").decode()
+        code, out, err = run("--ref", commit, self.repo)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("trust-path: .github/workflows/a\\xfe.yml: the file name is not UTF-8\n", err)
+        self.assertIn("trust-path: .github/workflows/a\\xff.yml: the file name is not UTF-8\n", err)
+
     def test_not_a_repository(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
