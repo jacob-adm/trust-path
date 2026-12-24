@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 
 from . import __version__, audit
@@ -13,6 +14,17 @@ FIELDS = ("source", "workflow", "job", "step", "sink", "detail")
 def _clean(text):
     """Keep each record on one line with exactly six fields."""
     return " ".join(str(text).replace("\t", " ").split())
+
+
+# Control characters, and the bidirectional controls that reorder what a terminal shows.
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
+                     "\ud800-\udfff]")
+
+
+def _shown(text):
+    """Text from the scanned files as written to a terminal: control characters as escapes."""
+    return _UNSAFE.sub(lambda m: ("\\x%02x" if ord(m.group()) < 0x100 else "\\u%04x")
+                       % ord(m.group()), str(text))
 
 
 class _Usage(Exception):
@@ -96,7 +108,7 @@ def main(argv=None):
         repo = Repo(args.dir or ".", args.ref, args.forge, args.cache_mode_default)
         records = repo.analyse()
     except AnalysisError as e:
-        sys.stderr.write("trust-path: %s\n" % e)
+        sys.stderr.write("trust-path: %s\n" % _shown(e))
         if args.audit_json:
             _write(audit.result(args.dir or ".", args.ref, [], [(str(e), None)]))
         return 2
@@ -111,9 +123,9 @@ def main(argv=None):
         sys.stdout.write("\n")
     else:
         for r in rows:
-            sys.stdout.write("\t".join(r) + "\n")
+            sys.stdout.write("\t".join(_shown(v) for v in r) + "\n")
     for rel, reason in repo.refused:
-        sys.stderr.write("trust-path: %s: %s\n" % (rel, _clean(reason)))
+        sys.stderr.write("trust-path: %s: %s\n" % (_shown(rel), _shown(_clean(reason))))
     if repo.refused:
         return 2
     return 1 if rows else 0
