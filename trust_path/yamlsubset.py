@@ -182,11 +182,17 @@ def _unquote(raw, lineno):
             digits = folded[i + 2:i + 2 + _HEX[e]]
             if len(digits) != _HEX[e] or not re.match(r"^[0-9A-Fa-f]+$", digits):
                 raise YamlError(lineno, "bad escape in double-quoted string")
+            if int(digits, 16) > 0x10FFFF:
+                raise YamlError(lineno, "bad escape in double-quoted string")
             out.append(chr(int(digits, 16)))
             i += 2 + _HEX[e]
         else:
             raise YamlError(lineno, "unknown escape \\%s in double-quoted string" % e)
-    return "".join(out)
+    # Join each pair of \u escapes for the halves of one character; half a pair is none.
+    try:
+        return "".join(out).encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+    except UnicodeDecodeError:
+        raise YamlError(lineno, "bad escape in double-quoted string")
 
 
 class _Parser(object):
@@ -385,17 +391,30 @@ class _Parser(object):
         self.anchors[name] = value
         return value
 
-    def quoted(self, text):
-        start = self.i
-        while _quote_end(text, 0) < 0:
-            self.i += 1
-            if self.i >= len(self.lines):
-                self.err("unterminated quoted string", start)
-            text += "\n" + self.lines[self.i]
-        end = _quote_end(text, 0)
-        if _strip_comment(text[end + 1:].strip()) != "":
-            self.err("unexpected text after quoted string")
+    def more(self, text, start, size, message):
+        """`text` with up to `size` more lines; lines are added in growing batches, as
+        reading the text again for each line would take time that grows with the square
+        of its length."""
+        if self.i + 1 >= len(self.lines):
+            self.err(message, start)
+        stop = min(self.i + 1 + size, len(self.lines))
+        text += "\n" + "\n".join(self.lines[self.i + 1:stop])
+        self.i = stop - 1
+        return text
+
+    def ends(self, text, start, end, message):
+        """Go to the line after the one holding text[end:], which must be empty."""
+        self.i = start + text.count("\n", 0, end)
+        if _strip_comment(text[end:].split("\n", 1)[0].strip()) != "":
+            self.err(message)
         self.i += 1
+
+    def quoted(self, text):
+        start, size = self.i, 1
+        while _quote_end(text, 0) < 0:
+            text, size = self.more(text, start, size, "unterminated quoted string"), size * 2
+        end = _quote_end(text, 0)
+        self.ends(text, start, end + 1, "unexpected text after quoted string")
         return _unquote(text[:end + 1], start + 1)
 
     def block_scalar(self, header, parent_indent):
@@ -454,19 +473,14 @@ class _Parser(object):
         return text + "\n" * min(breaks, 1)
 
     def flow(self, text):
-        start = self.i
+        start, size = self.i, 1
         while True:
             try:
                 value, end = _Flow(text, start + 1).parse()
                 break
             except _Incomplete:
-                self.i += 1
-                if self.i >= len(self.lines):
-                    self.err("unterminated flow collection", start)
-                text += "\n" + self.lines[self.i]
-        if _strip_comment(text[end:].strip()) != "":
-            self.err("unexpected text after flow collection")
-        self.i += 1
+                text, size = self.more(text, start, size, "unterminated flow collection"), size * 2
+        self.ends(text, start, end, "unexpected text after flow collection")
         return value
 
 

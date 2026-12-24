@@ -39,27 +39,43 @@ _REVIEW = ("pull_request_review", "pull_request_review_comment")
 _ISSUE = ("issues", "issue_comment")
 _DISCUSSION = ("discussion", "discussion_comment")
 
-# Attacker-controlled contexts, as regular expressions over a normalised
-# context name (indexes written as .*), and the triggers whose event payload
-# carries them.
+# Attacker-controlled contexts, as context names in lower case (an array index written
+# as *), and the triggers whose event payload carries them. An expression that reads an
+# object holding one of them (toJSON(github.event.issue)), or a key computed at run time
+# (github.event.issue[expr], written *), reads it too.
 UNTRUSTED_CONTEXTS = [
-    (r"github\.head_ref", _PR),
-    (r"github\.event\.pull_request\.(title|body)", _PR),
-    (r"github\.event\.pull_request\.head\.(ref|label|repo\.default_branch)", _PR),
-    (r"github\.event\.issue\.(title|body)", _ISSUE),
-    (r"github\.event\.comment\.body",
+    ("github.head_ref", _PR),
+    ("github.event.pull_request.title", _PR),
+    ("github.event.pull_request.body", _PR),
+    ("github.event.pull_request.head.ref", _PR),
+    ("github.event.pull_request.head.label", _PR),
+    ("github.event.pull_request.head.repo.default_branch", _PR),
+    ("github.event.issue.title", _ISSUE),
+    ("github.event.issue.body", _ISSUE),
+    ("github.event.comment.body",
      ("issue_comment", "pull_request_review_comment", "discussion_comment")),
-    (r"github\.event\.review\.body", ("pull_request_review",)),
-    (r"github\.event\.discussion\.(title|body)", _DISCUSSION),
-    (r"github\.event\.workflow_run\.(head_branch|display_title)", ("workflow_run",)),
-    (r"github\.event\.workflow_run\.head_commit\.(message|author\.(email|name))",
-     ("workflow_run",)),
-    (r"github\.event\.workflow_run\.head_repository\.description", ("workflow_run",)),
-    (r"github\.event\.workflow_run\.pull_requests\.\*\.head\.ref", ("workflow_run",)),
+    ("github.event.review.body", ("pull_request_review",)),
+    ("github.event.discussion.title", _DISCUSSION),
+    ("github.event.discussion.body", _DISCUSSION),
+    ("github.event.workflow_run.head_branch", ("workflow_run",)),
+    ("github.event.workflow_run.display_title", ("workflow_run",)),
+    ("github.event.workflow_run.head_commit.message", ("workflow_run",)),
+    ("github.event.workflow_run.head_commit.author.email", ("workflow_run",)),
+    ("github.event.workflow_run.head_commit.author.name", ("workflow_run",)),
+    ("github.event.workflow_run.head_repository.description", ("workflow_run",)),
+    ("github.event.workflow_run.pull_requests.*.head.ref", ("workflow_run",)),
     # The whole event payload, for example toJSON(github.event).
-    (r"github\.event", UNTRUSTED_TRIGGERS + ("workflow_run",)),
-    (r"github", UNTRUSTED_TRIGGERS + ("workflow_run",)),
+    ("github.event", UNTRUSTED_TRIGGERS + ("workflow_run",)),
+    ("github", UNTRUSTED_TRIGGERS + ("workflow_run",)),
 ]
+
+
+def _reads(name, field):
+    """True if the context `name` is `field` or an object that holds it; a * in
+    either stands for any key."""
+    a, b = name.split("."), field.split(".")
+    return len(a) <= len(b) and all(x == y or "*" in (x, y) for x, y in zip(a, b))
+
 
 # Values of actions/checkout `ref:` or `repository:` that select the pull
 # request's head (fork) code rather than the base branch.
@@ -190,7 +206,8 @@ ARTIFACT_ACTIONS = ("actions/download-artifact", "dawidd6/action-download-artifa
 WRITE_SCOPES = ("actions", "checks", "contents", "discussions", "id-token", "issues",
                 "packages", "pull-requests", "security-events", "statuses")
 
-_EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+# An expression ends at the first }} outside a '...' string literal, as GitHub reads it.
+_EXPR = re.compile(r"\$\{\{((?:[^']|'[^']*')*?)\}\}")
 _CONTEXT = re.compile(
     r"(?<![\w.-])(github|gitea|forgejo|forge|inputs|secrets|env|steps|needs)"
     r"((?:\.[A-Za-z_*][\w*-]*|\[[^\]]*\])*)", re.I)
@@ -224,6 +241,8 @@ def contexts(value):
     found = set()
     for text in _strings(value):
         for expr in _EXPR.findall(text):
+            # Spaces may stand around a '.', '[' or ']': github . event is github.event.
+            expr = re.sub(r"\s*([.\[\]])\s*", r"\1", expr)
             # ['name'] indexes become .name; other string literals are dropped.
             expr = re.sub(r"\[\s*'([\w-]+)'\s*\]", r".\1", expr)
             expr = re.sub(r"'[^']*'", "''", expr)
@@ -253,12 +272,14 @@ def untrusted(names, trigger, tainted_inputs):
     tainted_inputs are in lower case."""
     out = set()
     for name in names:
-        if name.startswith("inputs."):
-            if name.split(".")[1].lower() in tainted_inputs:
+        if name.split(".")[0] == "inputs":
+            # inputs alone, as in toJSON(inputs), or inputs[expr] can be any input.
+            key = (name.split(".") + ["*"])[1].lower()
+            if key in tainted_inputs or (key == "*" and tainted_inputs):
                 out.add(name)
             continue
-        for pattern, triggers in UNTRUSTED_CONTEXTS:
-            if trigger in triggers and re.match(pattern + r"$", name):
+        for field, triggers in UNTRUSTED_CONTEXTS:
+            if trigger in triggers and _reads(name, field):
                 out.add(name)
                 break
     return out
@@ -537,13 +558,27 @@ def _git_reader(root, ref, forge="github"):
             mode, kind, oid = meta.decode().split(" ")
             if kind != "blob":
                 continue
-            rel = path.decode("utf-8", "replace")
+            try:
+                rel = path.decode("utf-8")
+            except UnicodeDecodeError:
+                # Named with \x escapes, and never read as or replaced by another file.
+                files[path.decode("utf-8", "backslashreplace")] = _refuse(
+                    "the file name is not UTF-8")
+                continue
             if mode == "120000":
-                files[rel] = None
+                files.setdefault(rel, None)
             else:
-                files[rel] = lambda oid=oid: _git(root, "cat-file", "blob", oid).decode("utf-8")
+                files.setdefault(
+                    rel, lambda oid=oid: _git(root, "cat-file", "blob", oid).decode("utf-8"))
         break
     return commit, files
+
+
+def _refuse(reason):
+    """A reader for a file that is listed but cannot be read."""
+    def read():
+        raise AnalysisError(reason)
+    return read
 
 
 def _dir_reader(root, forge="github"):

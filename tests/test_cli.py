@@ -99,6 +99,27 @@ class OutputTests(unittest.TestCase):
         self.assertEqual([tuple(r[k] for k in ("source", "workflow", "job", "step", "sink", "detail"))
                           for r in json.loads(out)], recs)
 
+    @unittest.skipIf(os.name == "nt", "file names with control characters")
+    def test_control_characters_are_not_written_to_the_terminal(self):
+        # Step names and file names come from the scanned repository: escape sequences in
+        # them could recolour, rewrite or hide lines of the report.
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        wdir = os.path.join(tmp, ".github", "workflows")
+        os.makedirs(wdir)
+        with open(os.path.join(wdir, "w.yml"), "w") as f:
+            f.write('on: issues\njobs:\n  j:\n    runs-on: x\n    steps:\n'
+                    '      - name: "a\\e[2K\\e]8;;x\\a\\u202Eb\\x9b"\n'
+                    '        run: echo ${{ github.event.issue.title }}\n')
+        with open(os.path.join(wdir, "bad\x1b[1A.yml"), "w") as f:
+            f.write("on: [\n")
+        code, out, err = run(tmp)
+        self.assertEqual(code, 2)
+        self.assertEqual(out.split("\t")[3], "a\\x1b[2K\\x1b]8;;x\\x07\\u202eb\\x9b")
+        self.assertIn("trust-path: .github/workflows/bad\\x1b[1A.yml: line 1:", err)
+        code, out, _ = run("--json", tmp)
+        self.assertEqual(json.loads(out)[0]["step"], "a\x1b[2K\x1b]8;;x\x07\u202eb\x9b")
+
     def test_json_empty(self):
         self.assertEqual(run("--json", os.path.join(FIXTURES, "safe")), (0, "[]\n", ""))
 
@@ -283,6 +304,27 @@ class RefTests(unittest.TestCase):
         code, _, err = run("--ref=--output=x", self.repo)
         self.assertEqual(code, 2)
         self.assertIn("unknown ref", err)
+
+    def test_file_names_that_are_not_utf8_are_refused(self):
+        # Two names that differ only in bytes that are not UTF-8 are two files; neither
+        # may be read as the other, or left out.
+        def plumb(args, data):
+            env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+            return subprocess.run(["git"] + args, cwd=self.repo, env=env, input=data, check=True,
+                                  stdout=subprocess.PIPE).stdout.strip()
+
+        def tree(*entries):
+            return plumb(["mktree", "-z"], b"".join(b"%s %s %s\t%s\0" % e for e in entries))
+        bad = plumb(["hash-object", "-w", "--stdin"], self.CALLER.encode())
+        good = plumb(["hash-object", "-w", "--stdin"], b"on: push\njobs: {}\n")
+        wdir = tree((b"100644", b"blob", bad, b"a\xfe.yml"), (b"100644", b"blob", good, b"a\xff.yml"))
+        root = tree((b"040000", b"tree", tree((b"040000", b"tree", wdir, b"workflows")), b".github"))
+        commit = plumb(["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit-tree", "-m", "names", root], b"").decode()
+        code, out, err = run("--ref", commit, self.repo)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("trust-path: .github/workflows/a\\xfe.yml: the file name is not UTF-8\n", err)
+        self.assertIn("trust-path: .github/workflows/a\\xff.yml: the file name is not UTF-8\n", err)
 
     def test_not_a_repository(self):
         tmp = tempfile.mkdtemp()

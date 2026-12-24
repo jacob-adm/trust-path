@@ -75,8 +75,10 @@ source	workflow	job	step	sink	detail
 | sink | What untrusted input reaches: `secrets.NAME`, `permissions.SCOPE:write`, `permissions:default`, `environment:NAME`, `agent:OWNER/REPO` or `secrets:inherit`. |
 | detail | For a record that enters at, or ends in, an AI agent action: what the workflow sets on that action, as `gate=...` followed by its tool or sandbox settings. See [AI agent actions](model.md#ai-agent-actions). `-` for every other record. |
 
-Tabs and line breaks inside a field are replaced by spaces. Records are sorted and each appears
-once, so the same files always give the same output.
+Tabs and line breaks inside a field are replaced by spaces. Other control characters and the
+bidirectional controls, which a terminal could act on, are written as `\xNN` or `\uNNNN` escapes in
+these lines and in error messages; `--json` and `--audit-json` keep the text as found. Records are
+sorted and each appears once, so the same files always give the same output.
 
 `--json` writes the same records, in the same order, as a JSON array of objects with the keys
 `source`, `workflow`, `job`, `step`, `sink` and `detail`.

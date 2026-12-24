@@ -205,6 +205,83 @@ class SourceTests(unittest.TestCase):
             """)
         self.assertEqual(recs, [])
 
+    STEP = """
+        on: %s
+        permissions: {}
+        jobs:
+          j:
+            runs-on: ubuntu-latest
+            env:
+              TITLE: ${{ github.event.issue.title }}
+            steps:
+              - run: %s
+                env:
+                  T: ${{ secrets.T }}
+        """
+
+    def sources(self, trigger, run):
+        return sorted(set(r[0] for r in analyse(w=self.STEP % (trigger, run))))
+
+    def test_closing_braces_in_a_string_literal_do_not_end_the_expression(self):
+        # GitHub ends ${{ at the first }} outside a '...' string literal.
+        self.assertEqual(self.sources("issues", "echo \"${{ '}}' && github.event.issue.title }}\""),
+                         ["issues:github.event.issue.title"])
+        self.assertEqual(self.sources("issues", "echo \"${{ format('{0}}}', github.event.issue.title) }}\""),
+                         ["issues:github.event.issue.title"])
+
+    def test_spaces_around_property_dots(self):
+        recs = analyse(w=self.STEP % ("issues", 'echo "${{ env . TITLE }}"'))
+        self.assertEqual(sorted(set(r[0] for r in recs)), ["issues:github.event.issue.title"])
+        self.assertEqual(sinks(analyse(w=self.STEP % (
+            "issues", 'echo "${{ github .event. issue .title }} ${{ secrets . S }}"'))),
+            ["secrets.S", "secrets.T"])
+        self.assertEqual(self.sources("issues", 'echo "${{ github [ \'event\' ].issue.title }}"'),
+                         ["issues:github.event.issue.title"])
+
+    def test_object_that_holds_untrusted_fields(self):
+        # The whole object, or a key computed at run time, can be an untrusted field.
+        cases = [
+            ("issues", "toJSON(github.event.issue)", "issues:github.event.issue"),
+            ("issues", "github.event.issue[matrix.field]", "issues:github.event.issue.*"),
+            ("issues", "github.event[format('{0}', 'issue')].title", "issues:github.event.*.title"),
+            ("issue_comment", "toJSON(github.event.comment)", "issue_comment:github.event.comment"),
+            ("pull_request_target", "toJSON(github.event.pull_request)",
+             "pull_request_target:github.event.pull_request"),
+            ("pull_request_target", "github.event.pull_request.head.repo",
+             "pull_request_target:github.event.pull_request.head.repo"),
+            ("issues", "github[matrix.k]", "issues:github.*"),
+        ]
+        for trigger, expr, source in cases:
+            with self.subTest(expr=expr):
+                self.assertEqual(self.sources(trigger, 'echo "${{ %s }}"' % expr), [source])
+
+    def test_workflow_run_object_that_holds_untrusted_fields(self):
+        up = """
+            name: Up
+            on: pull_request
+            jobs: {}
+            """
+        for expr, entry in (("github.event.workflow_run.head_commit", None),
+                            ("toJSON(github.event.workflow_run)", "github.event.workflow_run"),
+                            ("github.event.workflow_run.pull_requests[0].head", None),
+                            ("github.event.workflow_run.pull_requests[0].number", "")):
+            with self.subTest(expr=expr):
+                recs = analyse(up=up, w=self.STEP % ("{workflow_run: {workflows: [Up]}}",
+                                                     'echo "${{ %s }}"' % expr))
+                if entry is None:
+                    entry = expr.replace("[0]", ".*")
+                self.assertEqual(sorted(set(r[0] for r in recs)), [
+                    "pull_request@.github/workflows/up.yml>workflow_run:" + entry] if entry else [])
+
+    def test_fields_that_hold_no_untrusted_text(self):
+        for trigger, expr in [("issues", "github.event.issue.labels[0].name"),
+                              ("issues", "github.event.issue.number"),
+                              ("issues", "toJSON(github.event.issue.user)"),
+                              ("pull_request_target", "github.event.pull_request.head.sha"),
+                              ("pull_request_target", "github.event.pull_request.head.repo.fork")]:
+            with self.subTest(expr=expr):
+                self.assertEqual(self.sources(trigger, 'echo "${{ %s }}"' % expr), [])
+
     ENV = """
         on: issues
         permissions: {}
@@ -808,6 +885,34 @@ class CrossWorkflowTests(unittest.TestCase):
                       S: ${{ secrets.S }}
             """)
         self.assertEqual(recs, [])
+
+    def test_whole_inputs_context_with_an_untrusted_input(self):
+        caller = """
+            on: issues
+            permissions: {}
+            jobs:
+              call:
+                uses: ./.github/workflows/callee.yml
+                with:
+                  t: ${{ github.event.issue.title }}
+                secrets: inherit
+            """
+        callee = """
+            on: workflow_call
+            jobs:
+              j:
+                runs-on: ubuntu-latest
+                permissions: {}
+                steps:
+                  - run: echo '${{ %s }}'
+                    env:
+                      S: ${{ secrets.S }}
+            """
+        for expr, entry in (("toJSON(inputs)", "inputs"), ("inputs[matrix.k]", "inputs.*")):
+            with self.subTest(expr=expr):
+                recs = analyse(caller=caller, callee=callee % expr)
+                self.assertEqual([(r[0].rsplit(":", 1)[1], r[4]) for r in recs],
+                                 [(entry, "secrets.S")])
 
     def test_remote_reusable_workflow(self):
         recs = analyse(caller="""
