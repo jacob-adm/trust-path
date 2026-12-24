@@ -237,6 +237,13 @@ class RefusedTests(unittest.TestCase):
             self.refused("a: 'x%sy'\n" % char, 1, message)
         self.assertEqual(y(r'a: "x\N\L\P"'), {"a": "x\x85\u2028\u2029"})
 
+    def test_escapes_beyond_unicode(self):
+        # A pair of \u escapes is one character, as in JSON; a code point past U+10FFFF
+        # or half a pair is no character.
+        self.assertEqual(y(r'a: "\uD83D\uDE00 \U0001F600"'), {"a": "\U0001F600 \U0001F600"})
+        for escape in (r"\UFFFFFFFF", r"\U00110000", r"\uD800", r"\uDE00x"):
+            self.refused('a: 1\nb: "%s"\n' % escape, 2, "bad escape in double-quoted string")
+
     def test_malformed(self):
         self.refused("a: [1, 2\n", 1, "unterminated flow collection")
         self.refused("a: 'x\n", 1, "unterminated quoted string")

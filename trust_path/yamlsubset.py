@@ -182,11 +182,17 @@ def _unquote(raw, lineno):
             digits = folded[i + 2:i + 2 + _HEX[e]]
             if len(digits) != _HEX[e] or not re.match(r"^[0-9A-Fa-f]+$", digits):
                 raise YamlError(lineno, "bad escape in double-quoted string")
+            if int(digits, 16) > 0x10FFFF:
+                raise YamlError(lineno, "bad escape in double-quoted string")
             out.append(chr(int(digits, 16)))
             i += 2 + _HEX[e]
         else:
             raise YamlError(lineno, "unknown escape \\%s in double-quoted string" % e)
-    return "".join(out)
+    # Join each pair of \u escapes for the halves of one character; half a pair is none.
+    try:
+        return "".join(out).encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+    except UnicodeDecodeError:
+        raise YamlError(lineno, "bad escape in double-quoted string")
 
 
 class _Parser(object):
