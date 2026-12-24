@@ -41,6 +41,11 @@ of the source field after the last `:`.
 
 Names in `${{ }}` expressions are matched in any letter case, as `github.event.Comment.Body` and
 `github.event.comment.body` are the same context. Records give `github` names in lower case.
+An expression reads a context as GitHub does: it ends at the first `}}` outside a `'...'` string
+literal, and spaces may stand around a `.`. An object that holds an untrusted field, as in
+`toJSON(github.event.issue)`, and a key computed at run time, as in `github.event.issue[matrix.key]`
+(given as `github.event.issue.*`), count as that field. The same holds for `inputs` and `inputs[...]`
+when an input is untrusted.
 
 Under `pull_request_review` and `pull_request_review_comment`, only the review and comment text
 count: pull request fields and head checkouts are written by the pull request's author, and runs
