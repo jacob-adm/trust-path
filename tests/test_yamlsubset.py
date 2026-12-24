@@ -1,4 +1,5 @@
 import textwrap
+import time
 import unittest
 
 from trust_path.yamlsubset import YamlError, load
@@ -243,6 +244,23 @@ class RefusedTests(unittest.TestCase):
         self.assertEqual(y(r'a: "\uD83D\uDE00 \U0001F600"'), {"a": "\U0001F600 \U0001F600"})
         for escape in (r"\UFFFFFFFF", r"\U00110000", r"\uD800", r"\uDE00x"):
             self.refused('a: 1\nb: "%s"\n' % escape, 2, "bad escape in double-quoted string")
+
+    def test_long_multi_line_values(self):
+        # Reading the text again for each added line took time that grew with the square
+        # of the number of lines: minutes for a file of a few hundred kilobytes.
+        n = 6000
+        start = time.time()
+        self.assertEqual(len(y("a: [\n" + "  x,\n" * n + "  y]\nb: 1\n")["a"]), n + 1)
+        self.assertEqual(y('a: "' + "  x\n" * n + '"\nb: 1\n')["a"].count("x"), n)
+        self.assertLess(time.time() - start, 5)
+
+    def test_text_after_multi_line_values(self):
+        self.assertEqual(y("a: [1,\n  2] # c\nb: 'x\n  y' # c\nc: 3\n"),
+                         {"a": ["1", "2"], "b": "x y", "c": "3"})
+        self.refused("a: [1,\n  2,\n  3] x\nb: 1\n", 3, "unexpected text after flow collection")
+        self.refused("a: 'x\n  y\n  z' x\nb: 1\n", 3, "unexpected text after quoted string")
+        self.refused("a: [1,\n  2,\n", 1, "unterminated flow collection")
+        self.refused("a: 1\nb: 'x\n  y\n", 2, "unterminated quoted string")
 
     def test_malformed(self):
         self.refused("a: [1, 2\n", 1, "unterminated flow collection")
