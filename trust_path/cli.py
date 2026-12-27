@@ -6,7 +6,7 @@ import re
 import sys
 
 from . import __version__, audit
-from .analyze import CACHE_MODE_DEFAULTS, FORGES, AnalysisError, Repo
+from .analyze import CACHE_MODE_DEFAULTS, FORGES, AnalysisError, Repo, fetch_action
 
 FIELDS = ("source", "workflow", "job", "step", "sink", "detail")
 
@@ -84,6 +84,10 @@ def main(argv=None):
                              "workflow sets no cache-mode: read (GitHub since 26 June 2026, the "
                              "default) or write (before that date, and on a GitHub Enterprise "
                              "Server without the change); not used with --forge gitea or forgejo")
+    parser.add_argument("--fetch-actions", action="store_true",
+                        help="also read the composite actions of other repositories, fetched "
+                             "without credentials from raw.githubusercontent.com at the ref the "
+                             "step names; without this option nothing is contacted")
     form = parser.add_mutually_exclusive_group()
     form.add_argument("--json", action="store_true", help="write a JSON array of records")
     form.add_argument("--audit-json", action="store_true",
@@ -105,7 +109,8 @@ def main(argv=None):
         return 2
     try:
         known = _baseline(args.baseline) if args.baseline else set()
-        repo = Repo(args.dir or ".", args.ref, args.forge, args.cache_mode_default)
+        repo = Repo(args.dir or ".", args.ref, args.forge, args.cache_mode_default,
+                    fetch_action if args.fetch_actions else None)
         records = repo.analyse()
     except AnalysisError as e:
         sys.stderr.write("trust-path: %s\n" % _shown(e))

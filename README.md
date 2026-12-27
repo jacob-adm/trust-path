@@ -6,7 +6,8 @@ trust-path lists the paths by which untrusted input can reach a secret or a publ
 in a repository's GitHub Actions workflows, or Gitea and Forgejo Actions workflows with `--forge`
 (see [Gitea and Forgejo](https://github.com/jacob-adm/trust-path/blob/main/docs/commands.md#gitea-and-forgejo)),
 as far as the workflow files show them: repository
-settings and the code of the actions a step uses are outside what it reads (see
+settings, JavaScript and Docker actions, and without `--fetch-actions` the actions of other
+repositories, are outside what it reads (see
 [Limitations](https://github.com/jacob-adm/trust-path/blob/main/docs/limitations-and-security.md)). Untrusted input is text or code that anyone can supply:
 a pull request title, an issue body, a comment, a fork's branch name or code. A sink is what that
 input can reach: a secret, an OIDC token (`id-token: write`), a write permission of the workflow

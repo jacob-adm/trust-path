@@ -1,8 +1,10 @@
 # Security
 
-`trust-path` reads only the files directly in `DIR/.github/workflows`, with its own YAML reader
-that refuses anything outside the subset workflows use. It never runs workflows or actions, does
-not contact GitHub, and writes nothing but its output. It runs git only when given `--ref`, and
+`trust-path` reads only the files directly in `DIR/.github/workflows` and the `action.yml` of
+the repository's own actions they call, with its own YAML reader
+that refuses anything outside the subset workflows use. It never runs workflows or actions, and
+writes nothing but its output. It contacts GitHub only when given `--fetch-actions`, to read public
+`action.yml` files without credentials. It runs git only when given `--ref`, and
 then only `git rev-parse`, `git ls-tree` and `git cat-file` in `DIR`, without a shell and without
 checking anything out. See
 [Limitations and security](docs/limitations-and-security.md).
