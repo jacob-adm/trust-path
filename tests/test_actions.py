@@ -49,7 +49,8 @@ FILE = ".github/actions/format/action.yml"
 class ActionCase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.dir)
+        # git marks its objects read-only, which Windows does not delete.
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
 
     def write(self, files):
         for rel, text in files.items():
