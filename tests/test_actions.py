@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import socketserver
 import subprocess
 import tempfile
 import textwrap
@@ -203,6 +204,111 @@ class LocalActionTests(ActionCase):
         self.assertEqual(self.records(workflow, {FILE: PASTES_BRANCH}),
                          [("github.head_ref", "Use", "secrets.BOT", "-")])
 
+    RETURNS = """
+        inputs: {sha: {default: ''}}
+        outputs:
+          commit:
+            value: ${{ steps.s.outputs.commit }}
+          other:
+            value: main
+        runs:
+          using: composite
+          steps:
+            - id: s
+              shell: bash
+              run: echo "commit=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+    """
+    USES_OUTPUT = """
+        on: pull_request_target
+        permissions: {}
+        jobs:
+          j:
+            runs-on: ubuntu-latest
+            steps:
+              - id: pr
+                uses: ./.github/actions/%s
+              - uses: actions/checkout@v4
+                with:
+                  ref: ${{ steps.pr.outputs.%s }}
+              - name: Build
+                run: make
+                env: {K: '${{ secrets.K }}'}
+    """
+
+    def test_commit_returned_by_an_action_is_followed_to_the_checkout(self):
+        want = [("checkout of pull request head", "Build", "secrets.K", "-")]
+        outer = """
+            outputs: {commit: {value: "${{ steps['in'].outputs['commit'] }}"}}
+            runs:
+              using: composite
+              steps:
+                - id: in
+                  uses: ./.github/actions/format
+        """
+        files = {FILE: self.RETURNS, ".github/actions/outer/action.yml": outer}
+        self.assertEqual(self.records(self.USES_OUTPUT % ("format", "commit"), files), want)
+        self.assertEqual(self.records(self.USES_OUTPUT % ("outer", "commit"), files), want)
+        self.assertEqual(self.records(self.USES_OUTPUT % ("format", "other"), files), [])
+
+    def test_commit_returned_by_an_action_and_put_out_by_a_job(self):
+        workflow = """
+            on: pull_request_target
+            permissions: {}
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                outputs: {sha: '${{ steps.pr.outputs.commit }}'}
+                steps:
+                  - id: pr
+                    uses: ./.github/actions/format
+              b:
+                needs: a
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+                    with: {ref: '${{ needs.a.outputs.sha }}'}
+                  - name: Build
+                    run: make ${{ secrets.K }}
+        """
+        self.assertEqual(self.records(workflow, {FILE: self.RETURNS}),
+                         [("checkout of pull request head", "Build", "secrets.K", "-")])
+
+    def test_step_numbers_are_those_of_the_workflow_file(self):
+        workflow = """
+            on: issue_comment
+            permissions: {}
+            jobs:
+              j:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: ./.github/actions/format
+                  - run: echo ${{ github.event.comment.body }} ${{ secrets.K }}
+        """
+        action = "runs:\n  using: composite\n  steps:\n" + "    - run: x\n      shell: sh\n" * 3
+        self.assertEqual([r[1] for r in self.records(workflow, {FILE: action})], ["step 2"])
+
+    def test_only_the_inputs_context_is_replaced(self):
+        action = PASTES_BRANCH.replace(
+            "github.head_ref", "github.event.inputs.version || format('inputs.token {0}', 1)")
+        self.assertEqual(self.records(self.local, {FILE: action}), [])
+
+    def test_step_named_in_brackets(self):
+        action = """
+            inputs: {token: {required: true}}
+            runs:
+              using: composite
+              steps:
+                - uses: actions/checkout@v4
+                - id: c
+                  uses: tj-actions/changed-files@v1
+                - name: List
+                  shell: bash
+                  run: echo ${{ steps['c'].outputs.all_changed_files }} ${{ inputs.token }}
+        """
+        self.assertEqual(self.records(self.local, {FILE: action}),
+                         [("changed file names", "Format > List", "secrets.BOT",
+                           "in action " + FILE)])
+
     def test_nested_and_recursive_actions(self):
         outer = """
             inputs: {token: {required: true}}
@@ -267,6 +373,13 @@ class LocalActionTests(ActionCase):
         os.symlink(outside, os.path.join(self.dir, ".github", "actions", "format"))
         repo = self.repo(self.local)
         self.assertEqual(repo.analyse(), [])
+        self.assertEqual(repo.refused, [(FILE, "a symbolic link, not read")])
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+               "-c", "commit.gpgsign=false"]
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
+            subprocess.run(git + args, cwd=self.dir, check=True)
+        repo = Repo(self.dir, "HEAD")
+        repo.analyse()
         self.assertEqual(repo.refused, [(FILE, "a symbolic link, not read")])
 
 
@@ -392,6 +505,26 @@ class FetchTests(ActionCase):
             self.assertIn("octo/tools/format@v1: ", err)
             self.assertIn(reason, err)
             self.assertNotIn("/elsewhere", [path for path, _ in asked])
+
+    def test_broken_answers_are_named(self):
+        """Raw bytes from a real socket: cut short, chunked and cut short, not HTTP."""
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                while self.rfile.readline().strip():
+                    pass
+                self.wfile.write(answer)
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.object(analyze, "ACTION_HOST",
+                               "http://127.0.0.1:%d/" % server.server_address[1]):
+            for answer in (b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\nname: x\n",
+                           b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n50\r\nname",
+                           b"nonsense\r\n\r\n"):
+                code, records, err = self.run_cli()
+                self.assertEqual((code, records), (2, []), answer)
+                self.assertIn("octo/tools/format@v1: cannot fetch the action", err)
 
 
 if __name__ == "__main__":

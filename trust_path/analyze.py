@@ -5,6 +5,7 @@ docs/model.md for the rules this module implements.
 """
 
 import collections
+import http.client
 import os
 import posixpath
 import re
@@ -534,8 +535,10 @@ MAX_ACTION_BYTES = 1 << 20
 ACTION_HOST = "https://raw.githubusercontent.com/"
 _LOCAL_ACTION = re.compile(r"[\w.+@ -]+(?:/[\w.+@ -]+)*")
 _REMOTE_ACTION = re.compile(r"([\w-][\w.-]*)/([\w.-]+)((?:/[\w.+-]+)*)@([\w.+/-]+)")
-_INPUT = re.compile(r"\binputs(?:\s*\.\s*([A-Za-z_][\w-]*)|\s*\[\s*'([^']*)'\s*\])?", re.I)
-_STEPS = re.compile(r"\b(steps\s*\.\s*)([A-Za-z_][\w-]*)", re.I)
+# The inputs and steps contexts in an expression; a string literal is matched to be left alone.
+_NAMED = r"(?<![\w.-])%s(?:\.([A-Za-z_][\w-]*)|\['([^']*)'\])%s|'[^']*'"
+_INPUT = re.compile(_NAMED % ("inputs", "?"), re.I)
+_STEPS = re.compile(_NAMED % ("steps", ""), re.I)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -552,12 +555,15 @@ def fetch_action(owner, repo, path, ref):
         try:
             with urllib.request.build_opener(_NoRedirect).open(url, timeout=15) as r:
                 data = r.read(MAX_ACTION_BYTES + 1)
+                if len(data) <= MAX_ACTION_BYTES and r.length:
+                    raise AnalysisError("cannot fetch the action: the answer was cut short")
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 continue
             raise AnalysisError("cannot fetch the action: HTTP %d" % e.code)
-        except OSError as e:
-            raise AnalysisError("cannot fetch the action: %s" % getattr(e, "reason", e))
+        except (OSError, http.client.HTTPException) as e:
+            raise AnalysisError("cannot fetch the action: %s" % (
+                getattr(e, "reason", None) or e or type(e).__name__))
         if len(data) > MAX_ACTION_BYTES:
             raise AnalysisError("the action file is larger than %d bytes" % MAX_ACTION_BYTES)
         return data.decode("utf-8")
@@ -565,40 +571,77 @@ def fetch_action(owner, repo, path, ref):
                         "removed, only a Dockerfile, or pinned to an id that is not a commit)")
 
 
+def _tight(expr):
+    """An expression without the spaces that may stand around a '.', '[' or ']'."""
+    return re.sub(r"\s*([.\[\]])\s*", r"\1", expr.strip())
+
+
+def _rewrite(value, change):
+    """value with change(expression) -> (expression, texts) applied to every ${{ }} in it.
+    The texts, which the expression expands to, are put after it on the same line."""
+    if isinstance(value, dict):
+        return dict((k, _rewrite(v, change)) for k, v in value.items())
+    if isinstance(value, list):
+        return [_rewrite(v, change) for v in value]
+    if not isinstance(value, str):
+        return value
+    size = [len(value)]
+
+    def expression(m):
+        expr, texts = change(_tight(m.group(1)))
+        # Values that repeat themselves at every level would otherwise fill the memory.
+        size[0] += sum(len(t) for t in texts)
+        if size[0] > MAX_ACTION_BYTES:
+            raise AnalysisError("not followed: its inputs make a value larger than %d bytes"
+                                % MAX_ACTION_BYTES)
+        return "${{ " + expr + " }}" + " ".join(" ".join(texts).split("\n"))
+    return _EXPR.sub(expression, value)
+
+
 def _fill(value, inputs, prefix):
-    """A value from an action's step as the calling workflow makes it: `inputs` names
-    are replaced by what the caller passes, and step ids get `prefix`, so that they
-    are not taken for the ids of the calling job."""
+    """A value from an action as the calling workflow makes it: `inputs` names are
+    replaced by what the caller passes, and step ids get `prefix`, so that they are
+    not taken for the ids of the calling job."""
     if isinstance(value, dict):
         return dict((k, _fill(v, inputs, prefix)) for k, v in value.items())
     if isinstance(value, list):
         return [_fill(v, inputs, prefix) for v in value]
-    if not isinstance(value, str):
-        return value
-    whole = _EXPR.fullmatch(value.strip())
-    only = whole and _INPUT.fullmatch(whole.group(1).strip())
-    if only and (only.group(1) or only.group(2)):
-        return inputs.get((only.group(1) or only.group(2)).lower(), "")
+    if isinstance(value, str):
+        whole = _EXPR.fullmatch(value.strip())
+        only = whole and _INPUT.fullmatch(_tight(whole.group(1)))
+        if only and (only.group(1) or only.group(2)):
+            return inputs.get((only.group(1) or only.group(2)).lower(), "")
 
-    size = [len(value)]
-
-    def expression(m):
+    def change(expr):
         passed = []
 
-        def named(i):
-            name = i.group(1) or i.group(2)
+        def named(m):
+            if m.group().startswith("'"):
+                return m.group()
+            name = m.group(1) or m.group(2)
             passed.extend(_strings(inputs if name is None else inputs.get(name.lower(), "")))
             return "''"
-        inner = _STEPS.sub(lambda i: i.group(1) + prefix + i.group(2),
-                           _INPUT.sub(named, m.group(1)))
-        # Inputs that repeat themselves at every level would otherwise fill the memory.
-        size[0] += sum(len(p) for p in passed)
-        if size[0] > MAX_ACTION_BYTES:
-            raise AnalysisError("not followed: its inputs make a value larger than %d bytes"
-                                % MAX_ACTION_BYTES)
-        # What the inputs hold follows the expression, on the same line.
-        return "${{" + inner + "}}" + " ".join(" ".join(passed).split("\n"))
-    return _EXPR.sub(expression, value)
+
+        def step(m):
+            name = m.group(1) or m.group(2)
+            return "steps." + prefix + name if name else m.group()
+        return _STEPS.sub(step, _INPUT.sub(named, expr)), passed
+    return _rewrite(value, change)
+
+
+def _follow(value, returned):
+    """value with what the outputs of composite actions hold after every expression
+    that reads one. returned maps a step id to the outputs of the action it calls."""
+    def change(expr):
+        found = []
+        for name in sorted(contexts("${{ " + expr + " }}")):
+            part = name.lower().split(".")
+            if part[0] == "steps" and len(part) > 2 and part[2] == "outputs":
+                outputs = returned.get(part[1], {})
+                key = part[3] if len(part) > 3 else "*"
+                found.extend(_strings(outputs if key == "*" else outputs.get(key, "")))
+        return expr, found
+    return _rewrite(value, change) if returned else value
 
 
 Context = collections.namedtuple(
@@ -693,12 +736,14 @@ def _dir_file(root, rel):
 
 def _git_file(root, commit, rel):
     """The text of a file at a commit, or None if there is none."""
-    entry = _git(root, "ls-tree", "-z", "--full-tree", commit, "--", rel)
-    if not entry:
-        return None
-    mode, kind, oid = entry.split(b"\t", 1)[0].decode().split(" ")
-    if mode == "120000":
-        raise AnalysisError("a symbolic link, not read")
+    parts = rel.split("/")
+    for n in range(1, len(parts) + 1):
+        entry = _git(root, "ls-tree", "-z", "--full-tree", commit, "--", "/".join(parts[:n]))
+        if not entry:
+            return None
+        mode, kind, oid = entry.split(b"\t", 1)[0].decode().split(" ")
+        if mode == "120000":
+            raise AnalysisError("a symbolic link, not read")
     return _git(root, "cat-file", "blob", oid).decode("utf-8") if kind == "blob" else None
 
 
@@ -890,14 +935,17 @@ class Repo(object):
         return self._actions[key]
 
     def _expand(self, steps):
-        """(steps, inside): the steps of a job with those of every composite action
-        placed after the step that calls it. inside maps the index of a step that
-        came from an action to (index of the calling step, the action's file)."""
-        out, inside = [], {}
+        """(steps, labels, inside, returned): the steps of a job with those of every
+        composite action placed after the step that calls it, and their names for a
+        record. inside maps the index of a step that came from an action to (index of
+        the calling step, the action's file); returned is as in _follow()."""
+        out, labels, inside, job_returned = [], [], {}, {}
 
-        def add(step, parent, name, stack):
+        def add(step, label, parent, name, stack, returned):
             index = len(out)
+            step = _follow(step, returned)
             out.append(step)
+            labels.append(label)
             if parent is not None:
                 inside[index] = (parent, name)
             uses = step.get("uses")
@@ -915,29 +963,33 @@ class Repo(object):
                           if isinstance(k, str) and isinstance(v, dict))
             with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
             inputs.update((k.lower(), v) for k, v in with_.items() if isinstance(k, str))
-            for i, inner in enumerate(doc["runs"]["steps"]):
-                if not isinstance(inner, dict):
-                    continue
-                label = "%s > %s" % (_label(step, index), _label(inner, i))
-                prefix = "action%d-" % index
-                try:
+            prefix = "action%d-" % index
+            own = {}  # what the actions called in this action return
+            try:
+                for i, inner in enumerate(doc["runs"]["steps"]):
+                    if not isinstance(inner, dict):
+                        continue
+                    inner_label = "%s > %s" % (label, _label(inner, i))
                     inner = _fill(inner, inputs, prefix)
-                except AnalysisError as e:
-                    self._refuse_action(file, str(e))
-                    return
-                if isinstance(inner.get("id"), str):
-                    inner["id"] = prefix + inner["id"]
-                inner["name"] = label
-                if isinstance(step.get("env"), dict):
-                    own = inner.get("env") if isinstance(inner.get("env"), dict) else {}
-                    inner["env"] = dict(step["env"], **own)
-                inner["if"] = " ".join(c for c in (step.get("if"), inner.get("if"))
-                                       if isinstance(c, str))
-                add(inner, index, file, stack + (file,))
+                    if isinstance(inner.get("id"), str):
+                        inner["id"] = prefix + inner["id"]
+                    if isinstance(step.get("env"), dict):
+                        env = inner.get("env") if isinstance(inner.get("env"), dict) else {}
+                        inner["env"] = dict(step["env"], **env)
+                    inner["if"] = " ".join(c for c in (step.get("if"), inner.get("if"))
+                                           if isinstance(c, str))
+                    add(inner, inner_label, index, file, stack + (file,), own)
+                outputs = doc.get("outputs") if isinstance(doc.get("outputs"), dict) else {}
+                if isinstance(step.get("id"), str):
+                    returned[step["id"].lower()] = dict(
+                        (k.lower(), _follow(_fill(v.get("value") or "", inputs, prefix), own))
+                        for k, v in outputs.items() if isinstance(k, str) and isinstance(v, dict))
+            except AnalysisError as e:
+                self._refuse_action(file, str(e))
 
-        for step in steps:
-            add(step, None, None, ())
-        return out, inside
+        for i, step in enumerate(steps):
+            add(step, _label(step, i), None, None, (), job_returned)
+        return out, labels, inside, job_returned
 
     def analyse(self):
         records = set()
@@ -1041,7 +1093,7 @@ class Repo(object):
         """Record the paths in one job; return the job's outputs that carry
         untrusted sources, keyed needs.JOB.outputs.NAME. The names of the
         outputs that select the pull request's head are added to `heads`."""
-        steps, inside = self._expand(
+        steps, labels, inside, returned = self._expand(
             [s if isinstance(s, dict) else {} for s in job.get("steps") or []])
         shared_env = [wf.get("env"), job.get("env")]
 
@@ -1173,7 +1225,7 @@ class Repo(object):
             source = "%s:%s" % (ctx.chain, what)
             entry = place(start, details[start] if what == "event text read by agent" else "-")
             for sink in job_sinks:
-                records.add(Record(source, rel, job_id, _label(steps[start], start), sink, entry))
+                records.add(Record(source, rel, job_id, labels[start], sink, entry))
             for i in range(start, len(steps)):
                 step = steps[i]
                 held = allowed(secret_names([step.get("run"), step.get("with"),
@@ -1182,12 +1234,12 @@ class Repo(object):
                 # What the calling step passes to an action is reported at that step.
                 caller = steps[inside[i][0]] if i in inside and start <= inside[i][0] else {}
                 for sink in held - secret_names([caller.get("with"), caller.get("env")]):
-                    records.add(Record(source, rel, job_id, _label(step, i), sink, entry))
+                    records.add(Record(source, rel, job_id, labels[i], sink, entry))
                 action = _action(step.get("uses"))
                 credential = held or job_sinks & {"permissions.id-token:write"} or \
                     allowed(secret_names(shared_env))
                 if action in AGENT_ACTIONS and credential:
-                    records.add(Record(source, rel, job_id, _label(step, i), "agent:" + action,
+                    records.add(Record(source, rel, job_id, labels[i], "agent:" + action,
                                        place(i, details[i])))
 
         # A job output carries what reaches the step it reads: every source that
@@ -1200,7 +1252,7 @@ class Repo(object):
             for p in parents(i):
                 last[p] = max(i, last.get(p, i))
         carried = {}
-        declared = job.get("outputs")
+        declared = _follow(job.get("outputs"), returned)
         for key in sorted(declared) if isinstance(declared, dict) else ():
             names = contexts(declared[key])
             found = sources(names)

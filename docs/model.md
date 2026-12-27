@@ -95,7 +95,8 @@ that step.
 The repository's own actions (`uses: ./path`) are always read, from the directory or, with
 `--ref`, from git. Actions of other repositories are read with `--fetch-actions`, and the file is
 then given as the `uses:` value. AI agent actions in the list below are not opened, as they are
-modelled. Actions may call other actions, up to 10 deep and 1,000 steps in a job. An action that
+modelled. What an action returns in its
+`outputs:` is followed to the steps and job outputs that read it. Actions may call other actions, up to 10 deep and 1,000 steps in a job. An action that
 cannot be read is named like a refused workflow file, and the exit status is 2.
 
 This is the flaw behind the malicious ultralytics releases of December 2024: the workflow called
