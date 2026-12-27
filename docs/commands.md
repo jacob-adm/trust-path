@@ -1,8 +1,8 @@
 # Command
 
 ```
-trust-path [--forge FORGE] [--cache-mode-default MODE] [--json | --audit-json] [--baseline FILE] DIR
-trust-path [--forge FORGE] [--cache-mode-default MODE] [--json | --audit-json] [--baseline FILE] --ref REF [DIR]
+trust-path [--forge FORGE] [--cache-mode-default MODE] [--fetch-actions] [--json | --audit-json] [--baseline FILE] DIR
+trust-path [--forge FORGE] [--cache-mode-default MODE] [--fetch-actions] [--json | --audit-json] [--baseline FILE] --ref REF [DIR]
 ```
 
 `DIR` is a repository checkout. trust-path reads the workflow files in `DIR/.github/workflows`
@@ -40,6 +40,20 @@ access an untrusted run has when its workflow sets no `cache-mode`. GitHub has g
 read access only since 26 June 2026. Use `write` to check a commit against the earlier behaviour,
 or for a GitHub Enterprise Server that does not have the change. It has no effect with
 `--forge gitea` or `--forge forgejo`. See [The Actions cache](model.md#the-actions-cache).
+
+## Actions of other repositories
+
+trust-path reads the repository's own composite actions without an option. `--fetch-actions` also
+reads those of other repositories:
+
+```sh
+trust-path --fetch-actions .
+```
+
+It fetches each `action.yml` from `raw.githubusercontent.com` at the ref the step names, without
+credentials. Without the option trust-path contacts nothing. An action that cannot be fetched, for
+example a private one, is named on standard error and the exit status is 2. The option cannot be
+used with `--forge gitea` or `--forge forgejo`. See [Composite actions](model.md#composite-actions).
 
 ## Refs and baselines
 

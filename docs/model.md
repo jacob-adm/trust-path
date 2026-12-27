@@ -32,7 +32,7 @@ of the source field after the last `:`.
 | a context name, such as `github.event.issue.title` | The step's `run:` or `with:` uses this context in a `${{ }}` expression, and the trigger lets an outsider set it. A context assigned to an environment variable in `env:` is not an entry by itself, because the script receives the text as data; it is an entry at a step whose `run:` or `with:` expands that variable with `${{ env.NAME }}`, or whose `run:` passes the variable to `eval` or `sh -c`, or writes it to `GITHUB_ENV`, on the same line. The list is in `UNTRUSTED_CONTEXTS` in `trust_path/analyze.py`. A context in the workflow's or job's `env:` enters at the job's first step. |
 | `inputs.NAME` | In a called workflow, an input the caller set from untrusted input. |
 | `with.NAME` | A call to a reusable workflow in another repository with an input set from untrusted input. |
-| `checkout of pull request head` | `actions/checkout` with a `ref:` or `repository:` that names the pull request's head (`head.sha`, `head.ref`, `head_ref`, `head_sha`, `head_branch`, `head.repo`, `head_repository`, `merge_commit_sha`, `refs/pull/`), written out or as the output (`steps.ID.outputs.NAME`) of an earlier step of the job that carries one: an action given such a value in `with:`, or a `run:` line that writes one to `GITHUB_OUTPUT`, directly or through a variable from the step's `env:`. Outputs pass through any number of such steps. Not an entry when the checkout writes only documents: `sparse-checkout-cone-mode: false` and every `sparse-checkout` pattern names one `.md`, `.txt` or `.rst` file (in cone mode, the default, every top-level file is checked out too). |
+| `checkout of pull request head` | `actions/checkout` with a `ref:` or `repository:` that names the pull request's head (`head.sha`, `head.ref`, `head_ref`, `head_sha`, `head_branch`, `head.repo`, `head_repository`, `merge_commit_sha`, `refs/pull/`), written out or as the output (`steps.ID.outputs.NAME`) of an earlier step of the job that carries one: an action given such a value in `with:`, or a `run:` line that writes one to `GITHUB_OUTPUT`, directly or through a variable from the step's `env:`. Outputs pass through any number of such steps, and through the outputs of jobs that the job needs (`needs.JOB.outputs.NAME`). Not an entry when the checkout writes only documents: `sparse-checkout-cone-mode: false` and every `sparse-checkout` pattern names one `.md`, `.txt` or `.rst` file (in cone mode, the default, every top-level file is checked out too). |
 | `fetch of pull request head` | A `run:` with `gh pr checkout`, `refs/pull/` or `pull/${{`. |
 | `artifact from upstream run` | In a `workflow_run` run, `actions/download-artifact` with a `run-id` input, or `dawidd6/action-download-artifact`. Without `run-id`, `actions/download-artifact` reads the current run's own artifacts. |
 | `changed file names` | The step's `run:` or `with:` expands an output of an earlier step that lists the files a pull request changes (`tj-actions/changed-files`, `Ana06/get-changed-files`, `jitterbit/get-changed-files`), or of an earlier `run:` that writes to `GITHUB_OUTPUT` a list from `git diff --name-only` or `--name-status`, or `gh pr diff --name-only`, after the job has checked out or fetched the pull request's code. The pull request's author chooses those names. Outputs that are counts or true/false values are not entries, and neither is an output assigned to an environment variable. |
@@ -81,6 +81,25 @@ jobs. The outputs of a call to a reusable workflow are not followed.
 For a call to a reusable workflow in another repository, which trust-path cannot read, the step
 field is the `uses:` value, and the records list the secrets and permissions the call passes when
 one of its inputs is set from untrusted input.
+
+### Composite actions
+
+When a step calls a composite action, the steps of the action are read after it as part of the
+job, with the action's inputs replaced by what the caller passes, or by their defaults. The rules
+above and below then apply to them: a context pasted into a `run:` inside the action is an entry,
+and a secret passed to the action is a sink at the step inside that receives it. In a record for
+such a step, the step field is `CALLING STEP > STEP`, and when the input enters inside an action,
+the detail ends in `in action FILE`. What the calling step itself passes in is reported once, at
+that step.
+
+The repository's own actions (`uses: ./path`) are always read, from the directory or, with
+`--ref`, from git. Actions of other repositories are read with `--fetch-actions`, and the file is
+then given as the `uses:` value. AI agent actions in the list below are not opened, as they are
+modelled. Actions may call other actions, up to 10 deep and 1,000 steps in a job. An action that
+cannot be read is named like a refused workflow file, and the exit status is 2.
+
+This is the flaw behind the malicious ultralytics releases of December 2024: the workflow called
+`ultralytics/actions`, which pasted the name of the pull request's branch into `git pull`.
 
 ### The Actions cache
 

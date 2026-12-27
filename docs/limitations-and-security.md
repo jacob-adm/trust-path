@@ -2,8 +2,14 @@
 
 ## What trust-path reads and does
 
-- It reads the files directly in `DIR/.github/workflows`, and nothing else. It does not run
-  workflows or actions, does not contact GitHub, and writes nothing but its output.
+- It reads the files directly in `DIR/.github/workflows` and the `action.yml` (or `action.yaml`)
+  of the repository's own actions that the reported workflows call (`uses: ./path`), and nothing
+  else. It never follows a symbolic link or a path out of `DIR`. It does not run workflows or
+  actions, and writes nothing but its output.
+- It contacts nothing unless `--fetch-actions` is given. It then requests the `action.yml` of
+  each action those workflows call in another repository from `raw.githubusercontent.com`, over
+  HTTPS and without credentials. The requests name the actions, so GitHub can see which ones are
+  asked for. Redirects are not followed, and nothing fetched is stored or run.
 - It runs git only with `--ref REF`: `git rev-parse` to check that `DIR` is a repository and `REF`
   names a commit, `git ls-tree` to list `.github/workflows` at that commit and `git cat-file` to
   read each file. git is started without a shell, with `LC_ALL=C`, in `DIR`; nothing is checked
@@ -24,9 +30,15 @@
   repositories unless a policy allows it
   ([announcement](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2)).
   trust-path reports a `pull_request_target` path whether or not the workflow is allowed to run.
-- **Composite and JavaScript actions.** It does not read the code of the actions a step uses,
-  local (`uses: ./path`) or remote, so an action that reads the event payload itself is only
-  modelled for the AI agent actions listed in [How trust-path finds paths](model.md).
+- **The code of actions.** The steps of composite actions are read (see
+  [Composite actions](model.md#composite-actions)), those of other repositories only with
+  `--fetch-actions`. JavaScript and Docker actions, and the scripts a composite action runs, are
+  not, so an action that reads the event payload itself is only modelled for the AI agent actions
+  listed in [How trust-path finds paths](model.md). A local action that is not in the repository,
+  because an earlier step puts it there, is passed over without a message. The cache rules look at
+  the workflow's own steps only, not at those inside an action.
+- **Moving refs.** `--fetch-actions` reads an action as it is now. If a step names a branch or a
+  tag, the action can be different when the workflow runs.
 - **Scripts that read the event themselves.** An `actions/github-script` step that holds a secret and
   reads the title or body from the event payload in its own code is not reported, unless an
   untrusted expression is pasted into it or it sets a step output from that text (see

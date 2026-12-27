@@ -6,8 +6,12 @@ docs/model.md for the rules this module implements.
 
 import collections
 import os
+import posixpath
 import re
 import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from . import yamlsubset
 
@@ -369,19 +373,27 @@ def documents_only(with_):
     return bool(lines) and all(_DOCUMENT.match(l) and ".." not in l for l in lines)
 
 
-def head_checkouts(steps):
-    """Indexes of the actions/checkout steps whose `ref:` or `repository:` selects
+def head_checkouts(steps, needed=frozenset()):
+    """Indexes of the checkout steps that select the pull request's head (see _heads)."""
+    return _heads(steps, needed)[0]
+
+
+def _heads(steps, needed=frozenset()):
+    """(checkouts, head): the indexes of the actions/checkout steps whose `ref:` or `repository:` selects
     the pull request's head, written out or carried by the output of an earlier
     step: an action other than actions/checkout given a head value in `with:`,
     or a script line that writes one, directly or through a variable from the
-    step's `env:`, to GITHUB_OUTPUT."""
+    step's `env:`, to GITHUB_OUTPUT. `needed` names the job outputs
+    (needs.JOB.outputs.NAME, lower case) that carry one. head(text) is whether a
+    value read after these steps selects the head."""
     carriers, out = set(), set()
 
     def head(text):
         # Letter case is ignored in expressions only: $HEAD_SHA is a shell variable.
         return isinstance(text, str) and (HEAD_REFS.search(text) is not None or any(
             HEAD_REFS.search(n) for n in contexts(text) if n.startswith("github.")) or any(
-            m.lower() in carriers for m in _STEP_OUTPUT.findall(text)))
+            m.lower() in carriers for m in _STEP_OUTPUT.findall(text)) or any(
+            n.lower() in needed for n in contexts(text)))
 
     for i, step in enumerate(steps):
         with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
@@ -400,7 +412,7 @@ def head_checkouts(steps):
                 head(l) or head_vars & set(m.upper() for m in _SHELL_VAR.findall(l))
                 for l in lines):
             carriers.add(step["id"].lower())
-    return out
+    return out, head
 
 
 def agent_detail(action, with_, conditions=()):
@@ -513,6 +525,82 @@ def _check(doc):
     return doc
 
 
+# Composite actions. The steps of an action are placed after the step that calls it, with
+# its inputs replaced by what the caller passes, and then read like any other step.
+ACTION_FILES = ("action.yml", "action.yaml")
+MAX_ACTION_DEPTH = 10  # as on GitHub
+MAX_ACTION_STEPS = 1000  # per job; a chain of actions that call each other twice doubles
+MAX_ACTION_BYTES = 1 << 20
+ACTION_HOST = "https://raw.githubusercontent.com/"
+_LOCAL_ACTION = re.compile(r"[\w.+@ -]+(?:/[\w.+@ -]+)*")
+_REMOTE_ACTION = re.compile(r"([\w-][\w.-]*)/([\w.-]+)((?:/[\w.+-]+)*)@([\w.+/-]+)")
+_INPUT = re.compile(r"\binputs(?:\s*\.\s*([A-Za-z_][\w-]*)|\s*\[\s*'([^']*)'\s*\])?", re.I)
+_STEPS = re.compile(r"\b(steps\s*\.\s*)([A-Za-z_][\w-]*)", re.I)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def fetch_action(owner, repo, path, ref):
+    """The text of a public action's action.yml (or action.yaml) at ref, read from GitHub
+    without credentials."""
+    for name in ACTION_FILES:
+        url = ACTION_HOST + urllib.parse.quote(
+            "/".join(filter(None, (owner, repo, ref, path, name))))
+        try:
+            with urllib.request.build_opener(_NoRedirect).open(url, timeout=15) as r:
+                data = r.read(MAX_ACTION_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                continue
+            raise AnalysisError("cannot fetch the action: HTTP %d" % e.code)
+        except OSError as e:
+            raise AnalysisError("cannot fetch the action: %s" % getattr(e, "reason", e))
+        if len(data) > MAX_ACTION_BYTES:
+            raise AnalysisError("the action file is larger than %d bytes" % MAX_ACTION_BYTES)
+        return data.decode("utf-8")
+    raise AnalysisError("GitHub serves no action.yml or action.yaml at this ref (private, "
+                        "removed, only a Dockerfile, or pinned to an id that is not a commit)")
+
+
+def _fill(value, inputs, prefix):
+    """A value from an action's step as the calling workflow makes it: `inputs` names
+    are replaced by what the caller passes, and step ids get `prefix`, so that they
+    are not taken for the ids of the calling job."""
+    if isinstance(value, dict):
+        return dict((k, _fill(v, inputs, prefix)) for k, v in value.items())
+    if isinstance(value, list):
+        return [_fill(v, inputs, prefix) for v in value]
+    if not isinstance(value, str):
+        return value
+    whole = _EXPR.fullmatch(value.strip())
+    only = whole and _INPUT.fullmatch(whole.group(1).strip())
+    if only and (only.group(1) or only.group(2)):
+        return inputs.get((only.group(1) or only.group(2)).lower(), "")
+
+    size = [len(value)]
+
+    def expression(m):
+        passed = []
+
+        def named(i):
+            name = i.group(1) or i.group(2)
+            passed.extend(_strings(inputs if name is None else inputs.get(name.lower(), "")))
+            return "''"
+        inner = _STEPS.sub(lambda i: i.group(1) + prefix + i.group(2),
+                           _INPUT.sub(named, m.group(1)))
+        # Inputs that repeat themselves at every level would otherwise fill the memory.
+        size[0] += sum(len(p) for p in passed)
+        if size[0] > MAX_ACTION_BYTES:
+            raise AnalysisError("not followed: its inputs make a value larger than %d bytes"
+                                % MAX_ACTION_BYTES)
+        # What the inputs hold follows the expression, on the same line.
+        return "${{" + inner + "}}" + " ".join(" ".join(passed).split("\n"))
+    return _EXPR.sub(expression, value)
+
+
 Context = collections.namedtuple(
     "Context", "chain trigger tainted_inputs secrets_allowed caller_permissions")
 
@@ -589,6 +677,31 @@ def _refuse(reason):
     return read
 
 
+def _dir_file(root, rel):
+    """The text of a file under root, or None if there is none. A symbolic link on
+    the way is refused, as for a workflow."""
+    full = root
+    for part in rel.split("/"):
+        full = os.path.join(full, part)
+        if os.path.islink(full):
+            raise AnalysisError("a symbolic link, not read")
+    if not os.path.isfile(full):
+        return None
+    with open(full, encoding="utf-8") as f:
+        return f.read()
+
+
+def _git_file(root, commit, rel):
+    """The text of a file at a commit, or None if there is none."""
+    entry = _git(root, "ls-tree", "-z", "--full-tree", commit, "--", rel)
+    if not entry:
+        return None
+    mode, kind, oid = entry.split(b"\t", 1)[0].decode().split(" ")
+    if mode == "120000":
+        raise AnalysisError("a symbolic link, not read")
+    return _git(root, "cat-file", "blob", oid).decode("utf-8") if kind == "blob" else None
+
+
 def _dir_reader(root, forge="github"):
     """path -> function returning the text of each workflow file under DIR, in
     the first of the forge's workflow directories that exists (a symbolic link
@@ -640,15 +753,22 @@ class Repo(object):
     """The readable workflows of a repository, from the directory or, with
     `ref`, from git at that ref. Files that cannot be read are listed in
     `refused` as sorted (file, reason) pairs and left out. A job that calls a
-    missing local workflow is listed there too, but its file is still read."""
+    missing local workflow is listed there too, but its file is still read.
+    analyse() adds the composite actions that could not be read. fetch, given
+    (owner, repo, path, ref), returns the text of an action in another
+    repository; without it those actions are not read."""
 
-    def __init__(self, root, ref=None, forge="github", cache_mode_default="read"):
+    def __init__(self, root, ref=None, forge="github", cache_mode_default="read", fetch=None):
         if forge not in FORGE_DIRS:
             raise AnalysisError("unknown forge %s (one of %s)" % (forge, ", ".join(FORGES)))
         if cache_mode_default not in CACHE_MODE_DEFAULTS:
             raise AnalysisError("unknown cache-mode default %s (one of %s)" % (
                 cache_mode_default, ", ".join(CACHE_MODE_DEFAULTS)))
+        if fetch and forge != "github":
+            raise AnalysisError("actions are fetched from GitHub only, not with forge " + forge)
         self.cache_mode_default = cache_mode_default
+        self.fetch = fetch
+        self._actions = {}  # name of an action -> (its file, the parsed document or None)
         self.root = root
         self.forge = forge
         self.workflows = {}
@@ -724,6 +844,100 @@ class Repo(object):
                             out.append(Context("%s@%s>workflow_run" % (ctx.chain, up),
                                                "workflow_run", frozenset(), None, None))
         return out
+
+    def _refuse_action(self, name, reason):
+        self.refused = sorted(set(self.refused) | {(name, reason)})
+
+    def _action_file(self, uses):
+        """(file, document) of the composite action a step calls; the document is None
+        if it is not a composite action or cannot be read."""
+        if uses.startswith("./"):
+            path = posixpath.normpath(uses[2:].strip("/") or ".")
+            if path != "." and (not _LOCAL_ACTION.fullmatch(path) or ".." in path.split("/")):
+                return uses, None
+            names = [n if path == "." else path + "/" + n for n in ACTION_FILES]
+
+            def read():
+                for name in names:
+                    text = _dir_file(self.root, name) if self.commit is None else \
+                        _git_file(self.root, self.commit, name)
+                    if text is not None:
+                        return name, text
+                return names[0], None
+        else:
+            m = _REMOTE_ACTION.fullmatch(uses)
+            if not self.fetch or not m or _action(uses) in AGENT_ACTIONS or \
+                    ".." in re.split("/", uses.replace("@", "/")):
+                return uses, None
+            names = [uses]
+
+            def read():
+                return uses, self.fetch(m.group(1), m.group(2), m.group(3).strip("/"), m.group(4))
+        key = names[0]
+        if key not in self._actions:
+            self._actions[key] = (key, None)
+            try:
+                name, text = read()
+                doc = yamlsubset.load(text) if text is not None else None
+                runs = doc.get("runs") if isinstance(doc, dict) else None
+                if isinstance(runs, dict) and str(runs.get("using")).lower() == "composite" \
+                        and isinstance(runs.get("steps"), list):
+                    self._actions[key] = (name, doc)
+            except yamlsubset.YamlError as e:
+                self._refuse_action(key, "line %d: %s" % (e.line, e.message))
+            except (AnalysisError, OSError, UnicodeDecodeError) as e:
+                self._refuse_action(key, str(e))
+        return self._actions[key]
+
+    def _expand(self, steps):
+        """(steps, inside): the steps of a job with those of every composite action
+        placed after the step that calls it. inside maps the index of a step that
+        came from an action to (index of the calling step, the action's file)."""
+        out, inside = [], {}
+
+        def add(step, parent, name, stack):
+            index = len(out)
+            out.append(step)
+            if parent is not None:
+                inside[index] = (parent, name)
+            uses = step.get("uses")
+            if not isinstance(uses, str) or uses.startswith("docker://"):
+                return
+            file, doc = self._action_file(uses)
+            if doc is None or file in stack:
+                return
+            if len(stack) >= MAX_ACTION_DEPTH or \
+                    len(out) + len(doc["runs"]["steps"]) > MAX_ACTION_STEPS:
+                self._refuse_action(file, "not followed: too many actions inside actions")
+                return
+            declared = doc.get("inputs") if isinstance(doc.get("inputs"), dict) else {}
+            inputs = dict((k.lower(), v.get("default") or "") for k, v in declared.items()
+                          if isinstance(k, str) and isinstance(v, dict))
+            with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+            inputs.update((k.lower(), v) for k, v in with_.items() if isinstance(k, str))
+            for i, inner in enumerate(doc["runs"]["steps"]):
+                if not isinstance(inner, dict):
+                    continue
+                label = "%s > %s" % (_label(step, index), _label(inner, i))
+                prefix = "action%d-" % index
+                try:
+                    inner = _fill(inner, inputs, prefix)
+                except AnalysisError as e:
+                    self._refuse_action(file, str(e))
+                    return
+                if isinstance(inner.get("id"), str):
+                    inner["id"] = prefix + inner["id"]
+                inner["name"] = label
+                if isinstance(step.get("env"), dict):
+                    own = inner.get("env") if isinstance(inner.get("env"), dict) else {}
+                    inner["env"] = dict(step["env"], **own)
+                inner["if"] = " ".join(c for c in (step.get("if"), inner.get("if"))
+                                       if isinstance(c, str))
+                add(inner, index, file, stack + (file,))
+
+        for step in steps:
+            add(step, None, None, ())
+        return out, inside
 
     def analyse(self):
         records = set()
@@ -814,19 +1028,21 @@ class Repo(object):
         wf = self.workflows[rel]
         # needs.JOB.outputs.NAME (lower case) -> the untrusted sources it carries.
         # Jobs run after the jobs they need, so their outputs are known first.
-        outputs = {}
+        outputs, heads = {}, set()
         for job_id in _job_order(wf["jobs"]):
             job = wf["jobs"][job_id]
             if isinstance(job.get("uses"), str):
                 self._call(rel, job_id, job, ctx, records, stack)
             else:
-                outputs.update(self._job(rel, wf, job_id, job, ctx, records, outputs))
+                outputs.update(self._job(rel, wf, job_id, job, ctx, records, outputs,
+                                         heads))
 
-    def _job(self, rel, wf, job_id, job, ctx, records, needed=None):
+    def _job(self, rel, wf, job_id, job, ctx, records, needed, heads):
         """Record the paths in one job; return the job's outputs that carry
-        untrusted sources, keyed needs.JOB.outputs.NAME."""
-        needed = needed or {}
-        steps = [s if isinstance(s, dict) else {} for s in job.get("steps") or []]
+        untrusted sources, keyed needs.JOB.outputs.NAME. The names of the
+        outputs that select the pull request's head are added to `heads`."""
+        steps, inside = self._expand(
+            [s if isinstance(s, dict) else {} for s in job.get("steps") or []])
         shared_env = [wf.get("env"), job.get("env")]
 
         def allowed(names):
@@ -871,7 +1087,7 @@ class Repo(object):
         entries = set()
         details = {}
         written = {}  # step index -> sources its script writes to GITHUB_OUTPUT
-        checkouts = head_checkouts(steps)
+        checkouts, head_value = _heads(steps, heads)
         listers = set(s["id"].lower() for s in steps if isinstance(s.get("id"), str)
                       and _action(s.get("uses")) in FILENAME_ACTIONS)
         # Step id -> output key ("*" for any) -> the untrusted text a script
@@ -940,9 +1156,22 @@ class Repo(object):
                 for name in allowed(secret_names(with_.get("token"))) - set(TOKEN_SECRETS):
                     stored.setdefault(name, i + 1)
 
+        def parents(i):
+            while i in inside:
+                i = inside[i][0]
+                yield i
+
+        def place(i, detail="-"):
+            """The detail, with the action's file if step i came from an action."""
+            if i not in inside:
+                return detail
+            return ("" if detail == "-" else detail + "; ") + "in action " + inside[i][1]
+
         for start, what in sorted(entries):
+            if any((p, what) in entries for p in parents(start)):
+                continue  # already entered at the step that calls the action
             source = "%s:%s" % (ctx.chain, what)
-            entry = details[start] if what == "event text read by agent" else "-"
+            entry = place(start, details[start] if what == "event text read by agent" else "-")
             for sink in job_sinks:
                 records.add(Record(source, rel, job_id, _label(steps[start], start), sink, entry))
             for i in range(start, len(steps)):
@@ -950,29 +1179,39 @@ class Repo(object):
                 held = allowed(secret_names([step.get("run"), step.get("with"),
                                              step.get("env")]))
                 held |= set(n for n, first in stored.items() if i == max(start, first))
-                for sink in held:
+                # What the calling step passes to an action is reported at that step.
+                caller = steps[inside[i][0]] if i in inside and start <= inside[i][0] else {}
+                for sink in held - secret_names([caller.get("with"), caller.get("env")]):
                     records.add(Record(source, rel, job_id, _label(step, i), sink, entry))
                 action = _action(step.get("uses"))
                 credential = held or job_sinks & {"permissions.id-token:write"} or \
                     allowed(secret_names(shared_env))
                 if action in AGENT_ACTIONS and credential:
                     records.add(Record(source, rel, job_id, _label(step, i), "agent:" + action,
-                                       details[i]))
+                                       place(i, details[i])))
 
         # A job output carries what reaches the step it reads: every source that
         # entered at or before that step, as for the steps themselves, and the
         # untrusted variables that step writes to GITHUB_OUTPUT.
         index = dict((s["id"].lower(), i) for i, s in enumerate(steps) if isinstance(s.get("id"), str))
+        # The outputs of an action are set by its last step.
+        last = {}
+        for i in inside:
+            for p in parents(i):
+                last[p] = max(i, last.get(p, i))
         carried = {}
         declared = job.get("outputs")
         for key in sorted(declared) if isinstance(declared, dict) else ():
             names = contexts(declared[key])
             found = sources(names)
+            if head_value(declared[key]):
+                heads.add("needs.%s.outputs.%s" % (job_id.lower(), key.lower()))
             for name in names:
                 part = name.lower().split(".")
                 if part[0] == "steps" and len(part) > 2 and part[1] in index:
-                    found |= set(what for start, what in entries if start <= index[part[1]])
-                    found |= written[index[part[1]]]
+                    at = index[part[1]]
+                    found |= set(what for start, what in entries if start <= last.get(at, at))
+                    found |= written[at]
             if found:
                 carried["needs.%s.outputs.%s" % (job_id.lower(), key.lower())] = found
         return carried

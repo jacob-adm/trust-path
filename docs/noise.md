@@ -43,6 +43,13 @@ cache since 26 June 2026, before this measurement. 0.12.0 follows that rule and 
 them (see [The Actions cache](model.md#the-actions-cache)). That leaves 24 of the 179 records (13%)
 open or open but not verified.
 
+Reading composite actions (0.16.0) was measured on 26 December 2026, on the workflows and local
+actions of 99 popular repositories. The records went from 156 to 165. The 9 new ones are in one
+repository, whose own action downloads the artifact of the upstream run. With `--fetch-actions`
+there are 177: 12 more in one other repository, whose spelling action fetches the pull request's
+code. No record was lost. Three actions could not be fetched and were named, which makes the exit
+status 2 for those three repositories.
+
 Per-repository results are not published here: they describe live workflows of other projects.
 
 ## What this means for a required check

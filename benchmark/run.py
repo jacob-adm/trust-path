@@ -93,14 +93,14 @@ def _run(cmd, cwd=None, ok=(0,)):
 
 
 def fetch(url, commit, dest):
-    """Check out .github/workflows of `url` at `commit` into `dest`."""
+    """Check out .github (workflows and local actions) of `url` at `commit` into `dest`."""
     if os.path.isdir(os.path.join(dest, ".github", "workflows")):
         return
     os.makedirs(dest)
     try:
         _run(["git", "init", "-q"], dest)
         _run(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], dest)
-        _run(["git", "checkout", "-q", "FETCH_HEAD", "--", ".github/workflows"], dest)
+        _run(["git", "checkout", "-q", "FETCH_HEAD", "--", ".github"], dest)
     except RuntimeError:
         shutil.rmtree(dest, ignore_errors=True)  # so that the next run fetches again
         raise

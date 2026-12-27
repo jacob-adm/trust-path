@@ -20,4 +20,5 @@ Changes reach `main` only through pull requests.
    3.9 and 3.13, runs trust-path on its own workflows, and builds the package; the required checks
    must pass before merging. Pull requests are merged with a merge commit.
 
-Keep trust-path standard-library-only, and keep it reading files only: it never runs workflow code.
+Keep trust-path standard-library-only, and keep it reading files only: it never runs workflow code,
+and contacts nothing without `--fetch-actions`.
