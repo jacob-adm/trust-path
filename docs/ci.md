@@ -7,7 +7,9 @@ the workflows at the merge base and on the workflows in the pull request, and fa
 request adds a path: a record that is not in the base branch's output. Paths that are already on
 the base branch do not fail it, so the check can be turned on in a repository that has some; run
 `trust-path .` to see those. It also fails when trust-path refuses a workflow file or cannot read
-an action of the repository that a workflow calls (exit status 2).
+an action of the repository that a workflow calls (exit status 2). A file that is unreadable only on
+the base branch does not fail it, so a pull request can repair one; the paths in the repaired file
+then count as added.
 Make it a required status check in the branch rules.
 
 ```yaml
@@ -35,7 +37,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           base=$(git merge-base "origin/$BASE_REF" HEAD)
-          trust-path --ref "$base" . > "$RUNNER_TEMP/base.tsv" || [ $? -eq 1 ]
+          trust-path --ref "$base" . > "$RUNNER_TEMP/base.tsv" || [ $? -le 2 ]
           trust-path . > "$RUNNER_TEMP/head.tsv" || [ $? -eq 1 ]
           export LC_ALL=C
           comm -13 <(sort "$RUNNER_TEMP/base.tsv") <(sort "$RUNNER_TEMP/head.tsv") > "$RUNNER_TEMP/new.tsv"
@@ -61,7 +63,7 @@ repos:
         pass_filenames: false
         entry: >-
           sh -c 'd=$(mktemp -d);
-          { trust-path --ref HEAD . || [ $? -eq 1 ]; } > "$d/old" || exit 2;
+          { trust-path --ref HEAD . || [ $? -le 2 ]; } > "$d/old" || exit 2;
           { trust-path . || [ $? -eq 1 ]; } > "$d/new" || exit 2;
           LC_ALL=C sort -o "$d/old" "$d/old"; LC_ALL=C sort -o "$d/new" "$d/new";
           LC_ALL=C comm -13 "$d/old" "$d/new" > "$d/added"; cat "$d/added";
@@ -137,6 +139,8 @@ the same result for each case:
 | The TanStack shape, as above | Passes, because GitHub blocks the save |
 | The TanStack shape with `cache-mode: write` | Fails with one path, ending in `permissions.id-token:write` |
 | Changes only an action of the repository, called by a `pull_request_target` workflow with a secret, so that it puts the pull request title in a `run` step | Fails with one path, ending in `secrets.BOT_TOKEN` |
+| Repairs an action of the repository that trust-path cannot read on the base branch | Passes |
+| Changes a workflow and leaves that action as it is | Fails: trust-path cannot read the action |
 | Adds a `pull_request` workflow with `contents: read` | Passes |
 | Changes no workflow | Passes (the hook is skipped) |
 
