@@ -6,7 +6,10 @@ Copy this file to `.github/workflows/trust-path.yml`. On every pull request it r
 the workflows at the merge base and on the workflows in the pull request, and fails when the pull
 request adds a path: a record that is not in the base branch's output. Paths that are already on
 the base branch do not fail it, so the check can be turned on in a repository that has some; run
-`trust-path .` to see those. It also fails when trust-path refuses a workflow file (exit status 2).
+`trust-path .` to see those. It also fails when trust-path refuses a workflow file or cannot read
+an action of the repository that a workflow calls (exit status 2). A file that is unreadable only on
+the base branch does not fail it, so a pull request can repair one; the paths in the repaired file
+then count as added.
 Make it a required status check in the branch rules.
 
 ```yaml
@@ -28,13 +31,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install trust-path==0.15.0
+      - run: python -m pip install trust-path==0.16.0
       - name: Report new paths
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           base=$(git merge-base "origin/$BASE_REF" HEAD)
-          trust-path --ref "$base" . > "$RUNNER_TEMP/base.tsv" || [ $? -eq 1 ]
+          trust-path --ref "$base" . > "$RUNNER_TEMP/base.tsv" || [ $? -le 2 ]
           trust-path . > "$RUNNER_TEMP/head.tsv" || [ $? -eq 1 ]
           export LC_ALL=C
           comm -13 <(sort "$RUNNER_TEMP/base.tsv") <(sort "$RUNNER_TEMP/head.tsv") > "$RUNNER_TEMP/new.tsv"
@@ -44,7 +47,8 @@ jobs:
 
 ## pre-commit
 
-The hook runs when a commit changes a file under `.github/workflows/`. It compares trust-path's
+The hook runs when a commit changes a file under `.github/workflows/` or an `action.yml`, since
+trust-path also reads the repository's own actions that a workflow calls. It compares trust-path's
 output for the staged workflows with its output for `HEAD` and fails on any added path. Add it to `.pre-commit-config.yaml`:
 
 ```yaml
@@ -54,12 +58,12 @@ repos:
       - id: trust-path
         name: trust-path new paths
         language: python
-        additional_dependencies: [trust-path==0.15.0]
-        files: ^\.github/workflows/
+        additional_dependencies: [trust-path==0.16.0]
+        files: ^\.github/workflows/|(^|/)action\.ya?ml$
         pass_filenames: false
         entry: >-
           sh -c 'd=$(mktemp -d);
-          { trust-path --ref HEAD . || [ $? -eq 1 ]; } > "$d/old" || exit 2;
+          { trust-path --ref HEAD . || [ $? -le 2 ]; } > "$d/old" || exit 2;
           { trust-path . || [ $? -eq 1 ]; } > "$d/new" || exit 2;
           LC_ALL=C sort -o "$d/old" "$d/old"; LC_ALL=C sort -o "$d/new" "$d/new";
           LC_ALL=C comm -13 "$d/old" "$d/new" > "$d/added"; cat "$d/added";
@@ -120,7 +124,7 @@ Gitea and Forgejo and leaves the analysis of GitHub workflows unchanged.
 The pre-commit hook, with pre-commit 4.7.0, failed the commit of the first workflow with the same
 path and passed the commit of the second.
 
-Re-tested on 24 December 2026 with trust-path 0.15.0, the version pinned above, in a local git
+Re-tested on 30 December 2026 with trust-path 0.16.0, the version pinned above, in a local git
 repository. The workflow's `run` steps ran in a `python:3.13-slim` container with `bash -e`, with
 one branch per case, and the pre-commit hook ran on the same files with pre-commit 4.7.0. Both gave
 the same result for each case:
@@ -134,6 +138,9 @@ the same result for each case:
 | The sonar-findbugs shape, as above | Fails with one path, ending in `secrets.PAT_TO_FORK` |
 | The TanStack shape, as above | Passes, because GitHub blocks the save |
 | The TanStack shape with `cache-mode: write` | Fails with one path, ending in `permissions.id-token:write` |
+| Changes only an action of the repository, called by a `pull_request_target` workflow with a secret, so that it puts the pull request title in a `run` step | Fails with one path, ending in `secrets.BOT_TOKEN` |
+| Repairs an action of the repository that trust-path cannot read on the base branch | Passes |
+| Changes a workflow and leaves that action as it is | Fails: trust-path cannot read the action |
 | Adds a `pull_request` workflow with `contents: read` | Passes |
 | Changes no workflow | Passes (the hook is skipped) |
 
