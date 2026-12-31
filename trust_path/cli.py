@@ -118,9 +118,12 @@ def main(argv=None):
             _write(audit.result(args.dir or ".", args.ref, [], [(str(e), None)]))
         return 2
     rows = [[_clean(v) for v in r] for r in records]
-    rows = sorted(set(tuple(r) for r in rows) - known)
+    every = sorted(set(tuple(r) for r in rows))
+    rows = [r for r in every if r not in known]
     if args.audit_json:
-        findings = [audit.finding(dict(zip(FIELDS, r)), args.ref, repo.commit) for r in rows]
+        # Severities come from every record, so an agent in the baseline still counts as open.
+        findings = audit.findings([dict(zip(FIELDS, r)) for r in every], args.ref, repo.commit)
+        findings = [f for f, r in zip(findings, every) if r not in known]
         errors = [("%s: %s" % (rel, _clean(reason)), rel) for rel, reason in repo.refused]
         _write(audit.result(args.dir or ".", args.ref, findings, errors))
     elif args.json:

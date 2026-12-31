@@ -150,7 +150,7 @@ fixture (`trust-path --audit-json tests/fixtures/pr_title`):
 
 Each finding has:
 
-- `rule` and `severity`, fixed by the kind of sink, never by what the step does:
+- `rule` and `severity`, set by the kind of sink, never by what the step does:
 
   | Sink | `rule` | `severity` |
   | --- | --- | --- |
@@ -164,6 +164,20 @@ Each finding has:
 
   An environment can require a reviewer before a job runs, and the default token permissions
   depend on the repository's settings, so those two are `medium`.
+
+  Every sink is `medium` when the path starts at an AI agent action that only users with write
+  access can start: the source ends in `event text read by agent` and the detail begins with
+  `gate=write-access`. A person with write access must then start the agent on the outsider's text.
+  Such a path keeps the severity in the table when:
+
+  - the workflow lets bots start the agent (`allowed_bots=`, `allow-bots=` or `allow-bot-users=` in
+    the detail): a bot may act on an outsider's pull request, and with `allowed_bots: "*"` anyone's
+    GitHub App can start it;
+  - the path has a `workflow_run`, where versions of `anthropics/claude-code-action` from before
+    4 August 2026 do not check who started it;
+  - it ends in the agent (`trust-path.agent`) and another agent in the same job is open;
+  - the outsider's input enters another way, such as a checkout of the pull request, or an
+    expression in the agent's prompt.
 - `message`: where untrusted input comes from (a chain of runs reads `pull_request in
   .github/workflows/ci.yml, then workflow_run`), where it enters, what it reaches, and the
   workflow, job and step; then the agent detail in parentheses when there is one.

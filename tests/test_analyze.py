@@ -68,10 +68,25 @@ class AgentDetailTests(unittest.TestCase):
         self.assertEqual(agent("openai/codex-action@v1", "allow-users: ${{ vars.USERS }}"),
                          ["gate=expression; sandbox=action-default; safety-strategy=drop-sudo"])
 
+    def test_input_names_in_any_case(self):
+        self.assertEqual(agent("anthropics/claude-code-action@v1", 'Allowed_Non_Write_Users: "*"'),
+                         ["gate=anyone; tools=action-default"])
+
+    def test_bots_let_through_the_gate(self):
+        self.assertEqual(agent("anthropics/claude-code-action@v1", 'allowed_bots: "*"'),
+                         ["gate=write-access; allowed_bots=*; tools=action-default"])
+        self.assertEqual(agent("openai/codex-action@v1", "allow-bots: true", "allow-bot-users: a,b"),
+                         ["gate=write-access; allow-bots=true; allow-bot-users=a,b; "
+                          "sandbox=action-default; safety-strategy=drop-sudo"])
+        self.assertEqual(agent("openai/codex-action@v1", "allow-bots: false", 'allow-bot-users: ""'),
+                         ["gate=write-access; sandbox=action-default; safety-strategy=drop-sudo"])
+
     def test_gate_of_other_actions(self):
         self.assertEqual(agent("google-github-actions/run-gemini-cli@v0"), ["gate=none"])
         self.assertEqual(agent("actions/ai-inference@v1"), ["gate=none"])
         self.assertEqual(agent("anthropics/claude-code-base-action@v1"),
+                         ["gate=none; tools=action-default"])
+        self.assertEqual(agent("anthropics/claude-code-action/base-action@v1"),
                          ["gate=none; tools=action-default"])
         self.assertEqual(agent("warpdotdev/oz-agent-action@v1"), ["gate=not-modelled"])
 
