@@ -7,10 +7,12 @@ severity fixed by the kind of sink, one sentence that says what the path is, and
 import os
 
 from . import __version__
+from .analyze import AGENT_BOTS
 
 FORMAT = "audit-result/1"
 
-# (rule, severity) by kind of sink; see docs/commands.md. Fixed: never from what the step does.
+# Severity by kind of sink; see docs/commands.md. Never from what the step does; severity() lowers
+# it for one kind of entry, an agent that only users with write access can start.
 RULES = {
     "secret": "high", "secrets-inherit": "high", "write-permission": "high",
     "oidc-token": "high", "agent": "high", "environment": "medium",
@@ -50,6 +52,21 @@ def message(row):
     return text
 
 
+def severity(row):
+    """Return the severity of a --json record: by its sink, but medium where the entry is an AI
+    agent whose own check needs write access and nothing in the workflow opens that check."""
+    fixed = RULES.get(classify(row["sink"])[0], "high")
+    run, _, entry = row["source"].rpartition(":")
+    parts = row["detail"].split("; ")
+    if entry != "event text read by agent" or parts[0] != "gate=write-access":
+        return fixed
+    # Older versions of claude-code-action do not check who started a workflow_run.
+    if run.split(">")[-1].split("@")[0] == "workflow_run":
+        return fixed
+    bots = tuple(key + "=" for keys in AGENT_BOTS.values() for key in keys)
+    return fixed if any(p.startswith(bots) for p in parts) else "medium"
+
+
 def finding(row, ref, commit):
     """Return the audit finding for one --json record."""
     rule, _ = classify(row["sink"])
@@ -60,7 +77,7 @@ def finding(row, ref, commit):
         evidence["commit"] = commit
     return {
         "rule": "trust-path." + rule,
-        "severity": RULES.get(rule, "high"),
+        "severity": severity(row),
         "message": message(row),
         "evidence": evidence,
         "record": row,

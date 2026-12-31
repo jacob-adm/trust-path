@@ -175,6 +175,11 @@ AGENT_GATES = {
     "anthropics/claude-code-action": "allowed_non_write_users",
     "openai/codex-action": "allow-users",
 }
+# The inputs by which a gated agent action lets bots start it.
+AGENT_BOTS = {
+    "anthropics/claude-code-action": ("allowed_bots",),
+    "openai/codex-action": ("allow-bots", "allow-bot-users"),
+}
 # Agent actions with no input or check of their own for who starts them:
 # whoever can trigger the workflow starts the agent.
 AGENT_UNGATED = (
@@ -421,8 +426,12 @@ def agent_detail(action, with_, conditions=()):
     what the job's and step's `if:` conditions test about the person who
     started the run, and what the agent may do. Values are the workflow's
     own, not a judgement; conditions are not evaluated."""
+    # GitHub reads input names without regard to case.
+    inputs = dict((k.lower(), v.strip()) for k, v in with_.items()
+                  if isinstance(k, str) and isinstance(v, str))
+
     def text(key):
-        return with_[key].strip() if isinstance(with_.get(key), str) else ""
+        return inputs.get(key, "")
 
     parts = []
     if action in AGENT_GATES:
@@ -431,6 +440,9 @@ def agent_detail(action, with_, conditions=()):
                                 else "expression" if "${{" in gate else "listed-users"))
     else:
         parts.append("gate=none" if action in AGENT_UNGATED else "gate=not-modelled")
+    for key in AGENT_BOTS.get(action, ()):
+        if text(key).lower() not in ("", "false"):
+            parts.append("%s=%s" % (key, text(key)))
     text_if = " ".join(c for c in conditions if isinstance(c, str))
     tests = [name for name, pattern in _IF_TESTS if pattern.search(text_if)]
     if tests:

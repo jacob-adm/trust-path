@@ -31,6 +31,72 @@ def audit_run(test, *args):
     return doc, err
 
 
+WORKFLOW = """on: %s
+permissions:
+  issues: write
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+%s      - uses: %s
+        with:
+          key: ${{ secrets.API_KEY }}
+%s"""
+
+
+class AgentSeverityTests(unittest.TestCase):
+    """An agent path is medium only when nothing but write access starts the agent."""
+
+    def severities(self, uses="anthropics/claude-code-action@v1", inputs="", on="issue_comment",
+                   before=""):
+        """{entry: set of (rule, severity)} for a workflow with one agent step."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(remove_tree, tmp)
+        os.makedirs(os.path.join(tmp, ".github", "workflows"))
+        with open(os.path.join(tmp, ".github", "workflows", "a.yml"), "w") as f:
+            f.write(WORKFLOW % (on, before, uses, inputs and "          %s\n" % inputs))
+        out = {}
+        for f in audit_run(self, tmp)[0]["findings"]:
+            entry = f["record"]["source"].rpartition(":")[2]
+            out.setdefault(entry, set()).add((f["rule"][len("trust-path."):], f["severity"]))
+        return out
+
+    def agent(self, severity, **kw):
+        self.assertEqual(self.severities(**kw).get("event text read by agent"),
+                         set((rule, severity) for rule in ("agent", "secret", "write-permission")), kw)
+
+    def test_gated_agent_is_medium_and_names_the_gate(self):
+        for uses in ("anthropics/claude-code-action@v1", "openai/codex-action@v1"):
+            self.agent("medium", uses=uses)
+        self.agent("medium", on="pull_request_target")
+
+    def test_open_agent_is_high(self):
+        self.agent("high", inputs='allowed_non_write_users: "*"')
+        self.agent("high", inputs='Allowed_Non_Write_Users: "*"')
+        self.agent("high", inputs="allowed_non_write_users: someone")
+        self.agent("high", inputs="allowed_non_write_users: ${{ vars.USERS }}")
+        self.agent("high", uses="actions/ai-inference@v1")
+        self.agent("high", uses="warpdotdev/oz-agent-action@v1")
+
+    def test_bots_let_through_keep_it_high(self):
+        self.agent("high", inputs='allowed_bots: "*"')
+        self.agent("high", inputs="allowed_bots: renovate")
+        self.agent("high", uses="openai/codex-action@v1", inputs="allow-bots: true")
+        self.agent("high", uses="openai/codex-action@v1", inputs="allow-bot-users: renovate")
+        self.agent("medium", uses="openai/codex-action@v1", inputs="allow-bots: false")
+
+    def test_workflow_run_stays_high(self):
+        self.agent("high", on="{workflow_run: {workflows: [x]}}")
+
+    def test_other_entries_stay_high(self):
+        """Pull request code runs before the agent's check, so that path is not lowered."""
+        checkout = ("      - uses: actions/checkout@v4\n        with:\n"
+                    "          ref: ${{ github.event.pull_request.head.sha }}\n")
+        found = self.severities(on="pull_request_target", before=checkout)
+        self.assertEqual({s for _, s in found["checkout of pull request head"]}, {"high"})
+        self.assertEqual({s for _, s in found["event text read by agent"]}, {"medium"})
+
+
 class FixtureTests(unittest.TestCase):
     def test_records_match_json_for_every_fixture(self):
         for name in sorted(os.listdir(FIXTURES)):
