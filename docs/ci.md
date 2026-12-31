@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install trust-path==0.16.0
+      - run: python -m pip install trust-path==0.17.0
       - name: Report new paths
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -58,7 +58,7 @@ repos:
       - id: trust-path
         name: trust-path new paths
         language: python
-        additional_dependencies: [trust-path==0.16.0]
+        additional_dependencies: [trust-path==0.17.0]
         files: ^\.github/workflows/|(^|/)action\.ya?ml$
         pass_filenames: false
         entry: >-
@@ -124,7 +124,7 @@ Gitea and Forgejo and leaves the analysis of GitHub workflows unchanged.
 The pre-commit hook, with pre-commit 4.7.0, failed the commit of the first workflow with the same
 path and passed the commit of the second.
 
-Re-tested on 30 December 2026 with trust-path 0.16.0, the version pinned above, in a local git
+Re-tested on 31 December 2026 with trust-path 0.17.0, the version pinned above, in a local git
 repository. The workflow's `run` steps ran in a `python:3.13-slim` container with `bash -e`, with
 one branch per case, and the pre-commit hook ran on the same files with pre-commit 4.7.0. Both gave
 the same result for each case:
@@ -146,6 +146,8 @@ the same result for each case:
 
 ## Notes
 
+- Both recipes fail on every added path. They do not read the severity that `--audit-json` gives, so
+  an added agent that only users with write access can start fails them too.
 - Pin the version, as above, and raise it on purpose. A new release can add records, and a check
   that changes under you is not a reviewed check.
 - The actions are pinned to a commit, with the release as a comment. Update the commit and the
