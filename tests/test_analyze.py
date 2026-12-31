@@ -86,6 +86,8 @@ class AgentDetailTests(unittest.TestCase):
         self.assertEqual(agent("actions/ai-inference@v1"), ["gate=none"])
         self.assertEqual(agent("anthropics/claude-code-base-action@v1"),
                          ["gate=none; tools=action-default"])
+        self.assertEqual(agent("anthropics/claude-code-action/base-action@v1"),
+                         ["gate=none; tools=action-default"])
         self.assertEqual(agent("warpdotdev/oz-agent-action@v1"), ["gate=not-modelled"])
 
     CONDITION = """

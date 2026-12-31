@@ -11,7 +11,7 @@ from .analyze import AGENT_BOTS
 
 FORMAT = "audit-result/1"
 
-# Severity by kind of sink; see docs/commands.md. Never from what the step does; severity() lowers
+# Severity by kind of sink; see docs/commands.md. Never from what the step does; findings() lowers
 # it for one kind of entry, an agent that only users with write access can start.
 RULES = {
     "secret": "high", "secrets-inherit": "high", "write-permission": "high",
@@ -52,36 +52,49 @@ def message(row):
     return text
 
 
-def severity(row):
-    """Return the severity of a --json record: by its sink, but medium where the entry is an AI
-    agent whose own check needs write access and nothing in the workflow opens that check."""
-    fixed = RULES.get(classify(row["sink"])[0], "high")
+AGENT_ENTRY = "event text read by agent"
+
+
+def gated(row):
+    """Whether a --json record starts at an AI agent whose own check needs write access, and
+    nothing in the workflow opens that check."""
     run, _, entry = row["source"].rpartition(":")
     parts = row["detail"].split("; ")
-    if entry != "event text read by agent" or parts[0] != "gate=write-access":
-        return fixed
-    # Older versions of claude-code-action do not check who started a workflow_run.
-    if run.split(">")[-1].split("@")[0] == "workflow_run":
-        return fixed
+    if entry != AGENT_ENTRY or parts[0] != "gate=write-access":
+        return False
+    # Older versions of claude-code-action do not check who started a workflow_run, also
+    # when it calls the workflow with the agent.
+    if any(part.split("@")[0] == "workflow_run" for part in run.split(">")):
+        return False
     bots = tuple(key + "=" for keys in AGENT_BOTS.values() for key in keys)
-    return fixed if any(p.startswith(bots) for p in parts) else "medium"
+    return not any(p.startswith(bots) for p in parts)
 
 
-def finding(row, ref, commit):
-    """Return the audit finding for one --json record."""
-    rule, _ = classify(row["sink"])
-    evidence = {"path": row["workflow"]}
-    if ref is not None:
-        evidence["ref"] = ref
-    if commit is not None:
-        evidence["commit"] = commit
-    return {
-        "rule": "trust-path." + rule,
-        "severity": severity(row),
-        "message": message(row),
-        "evidence": evidence,
-        "record": row,
-    }
+def findings(rows, ref, commit):
+    """Return the audit findings for the --json records, in the same order."""
+    # The detail of a record that ends in an agent describes that agent, not the one the path
+    # starts at. If another agent of the job is open, the path may start there.
+    where = [(row["source"], row["workflow"], row["job"]) for row in rows]
+    is_gated = [gated(row) for row in rows]
+    is_open = set(at for at, g in zip(where, is_gated) if not g)
+    out = []
+    for row, at, lower in zip(rows, where, is_gated):
+        rule, _ = classify(row["sink"])
+        if rule == "agent" and at in is_open:
+            lower = False
+        evidence = {"path": row["workflow"]}
+        if ref is not None:
+            evidence["ref"] = ref
+        if commit is not None:
+            evidence["commit"] = commit
+        out.append({
+            "rule": "trust-path." + rule,
+            "severity": "medium" if lower else RULES.get(rule, "high"),
+            "message": message(row),
+            "evidence": evidence,
+            "record": row,
+        })
+    return out
 
 
 def result(directory, ref, findings, errors):

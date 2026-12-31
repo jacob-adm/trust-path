@@ -173,8 +173,9 @@ Each finding has:
   - the workflow lets bots start the agent (`allowed_bots=`, `allow-bots=` or `allow-bot-users=` in
     the detail): a bot may act on an outsider's pull request, and with `allowed_bots: "*"` anyone's
     GitHub App can start it;
-  - the run is a `workflow_run`, where versions of `anthropics/claude-code-action` from before
+  - the path has a `workflow_run`, where versions of `anthropics/claude-code-action` from before
     4 August 2026 do not check who started it;
+  - it ends in the agent (`trust-path.agent`) and another agent in the same job is open;
   - the outsider's input enters another way, such as a checkout of the pull request, or an
     expression in the agent's prompt.
 - `message`: where untrusted input comes from (a chain of runs reads `pull_request in

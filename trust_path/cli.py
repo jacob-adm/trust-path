@@ -120,7 +120,7 @@ def main(argv=None):
     rows = [[_clean(v) for v in r] for r in records]
     rows = sorted(set(tuple(r) for r in rows) - known)
     if args.audit_json:
-        findings = [audit.finding(dict(zip(FIELDS, r)), args.ref, repo.commit) for r in rows]
+        findings = audit.findings([dict(zip(FIELDS, r)) for r in rows], args.ref, repo.commit)
         errors = [("%s: %s" % (rel, _clean(reason)), rel) for rel, reason in repo.refused]
         _write(audit.result(args.dir or ".", args.ref, findings, errors))
     elif args.json:

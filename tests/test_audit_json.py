@@ -48,13 +48,16 @@ class AgentSeverityTests(unittest.TestCase):
     """An agent path is medium only when nothing but write access starts the agent."""
 
     def severities(self, uses="anthropics/claude-code-action@v1", inputs="", on="issue_comment",
-                   before=""):
+                   before="", caller=None):
         """{entry: set of (rule, severity)} for a workflow with one agent step."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(remove_tree, tmp)
         os.makedirs(os.path.join(tmp, ".github", "workflows"))
         with open(os.path.join(tmp, ".github", "workflows", "a.yml"), "w") as f:
             f.write(WORKFLOW % (on, before, uses, inputs and "          %s\n" % inputs))
+        if caller:
+            with open(os.path.join(tmp, ".github", "workflows", "caller.yml"), "w") as f:
+                f.write(caller)
         out = {}
         for f in audit_run(self, tmp)[0]["findings"]:
             entry = f["record"]["source"].rpartition(":")[2]
@@ -76,6 +79,7 @@ class AgentSeverityTests(unittest.TestCase):
         self.agent("high", inputs="allowed_non_write_users: someone")
         self.agent("high", inputs="allowed_non_write_users: ${{ vars.USERS }}")
         self.agent("high", uses="actions/ai-inference@v1")
+        self.agent("high", uses="anthropics/claude-code-action/base-action@v1")
         self.agent("high", uses="warpdotdev/oz-agent-action@v1")
 
     def test_bots_let_through_keep_it_high(self):
@@ -87,6 +91,19 @@ class AgentSeverityTests(unittest.TestCase):
 
     def test_workflow_run_stays_high(self):
         self.agent("high", on="{workflow_run: {workflows: [x]}}")
+
+    def test_workflow_run_that_calls_the_agent_workflow_stays_high(self):
+        caller = "on: %s\njobs:\n  c:\n    uses: ./.github/workflows/a.yml\n    secrets: inherit\n"
+        for on, severity in (("{workflow_run: {workflows: [x]}}", "high"),
+                             ("issue_comment", "medium")):
+            with self.subTest(on):
+                self.agent(severity, on="workflow_call", caller=caller % on)
+
+    def test_agent_reached_from_an_open_agent_stays_high(self):
+        found = self.severities(uses="openai/codex-action@v1", before=(
+            "      - uses: anthropics/claude-code-base-action@v1\n"))
+        self.assertIn(("agent", "high"), found["event text read by agent"])
+        self.assertNotIn(("agent", "medium"), found["event text read by agent"])
 
     def test_other_entries_stay_high(self):
         """Pull request code runs before the agent's check, so that path is not lowered."""

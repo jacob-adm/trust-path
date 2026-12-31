@@ -349,7 +349,11 @@ def _action(uses):
     """owner/repo of a `uses:` value, lower-cased; '' for docker:// and ./"""
     if not isinstance(uses, str) or uses.startswith(("docker://", "./")):
         return ""
-    return "/".join(uses.split("@")[0].split("/")[:2]).lower()
+    parts = uses.split("@")[0].lower().split("/")
+    if parts[:3] == ["anthropics", "claude-code-action", "base-action"]:
+        # The base action, kept in that repository; it has no check of who starts it.
+        return "anthropics/claude-code-base-action"
+    return "/".join(parts[:2])
 
 
 _STEP_OUTPUT = re.compile(r"\bsteps\.([A-Za-z_][\w-]*)\.outputs\.", re.I)
