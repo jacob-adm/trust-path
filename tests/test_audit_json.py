@@ -105,6 +105,25 @@ class AgentSeverityTests(unittest.TestCase):
         self.assertIn(("agent", "high"), found["event text read by agent"])
         self.assertNotIn(("agent", "medium"), found["event text read by agent"])
 
+    def test_open_agent_in_the_baseline_still_counts(self):
+        text = ("on: issues\npermissions:\n  id-token: write\njobs:\n  j:\n    runs-on: ubuntu-latest\n"
+                "    env:\n      KEY: ${{ secrets.KEY }}\n    steps:\n"
+                "      - uses: anthropics/claude-code-base-action@v1\n")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(remove_tree, tmp)
+        os.makedirs(os.path.join(tmp, ".github", "workflows"))
+        workflow = os.path.join(tmp, ".github", "workflows", "a.yml")
+        with open(workflow, "w") as f:
+            f.write(text)
+        baseline = os.path.join(tmp, "baseline.json")
+        with open(baseline, "w") as f:
+            f.write(run("--json", tmp)[1])
+        with open(workflow, "w") as f:
+            f.write(text + "      - uses: openai/codex-action@v1\n")
+        doc, _ = audit_run(self, "--baseline", baseline, tmp)
+        self.assertEqual([f["severity"] for f in doc["findings"]
+                          if f["record"]["sink"] == "agent:openai/codex-action"], ["high"])
+
     def test_other_entries_stay_high(self):
         """Pull request code runs before the agent's check, so that path is not lowered."""
         checkout = ("      - uses: actions/checkout@v4\n        with:\n"
