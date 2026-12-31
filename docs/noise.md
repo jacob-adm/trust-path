@@ -52,7 +52,7 @@ status 2 for those three repositories.
 
 Per-repository results are not published here: they describe live workflows of other projects.
 
-From the next release, `--audit-json` gives a path that starts at an agent only users with write
+From 0.17.0, `--audit-json` gives a path that starts at an agent only users with write
 access can start `medium` instead of `high` (see [Audit result output](commands.md#audit-result-output)).
 Measured on 31 December 2026 on the same 100 commits, without `--fetch-actions`: 52 of the 171
 records go from `high` to `medium`, which leaves 113 `high` records, and the repositories with a
